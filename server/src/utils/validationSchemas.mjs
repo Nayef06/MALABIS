@@ -166,6 +166,7 @@ export const outfitValidationSchema = {
   },
   "clothingItems.*": {
     in: ["body"],
+    isString: { bail: true, errorMessage: "Each clothing item ID must be a string" },
     isMongoId: { errorMessage: "Each clothing item ID must be valid" },
   },
 };
@@ -198,6 +199,7 @@ export const generatorValidationSchema = {
   "lockedItems.*": {
     in: ["body"],
     optional: true,
+    isString: { bail: true, errorMessage: "Each locked item ID must be a string" },
     isMongoId: { errorMessage: "Each locked item ID must be valid" },
   },
   accessoryCount: {

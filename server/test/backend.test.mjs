@@ -454,6 +454,26 @@ test("generation fills the requested accessory count without duplicates", () => 
   assert.deepEqual(inventory, originalInventory);
 });
 
+test("outfit and generator requests reject nested item ID arrays", async () => {
+  assert.equal((await signUp("nested-item-ids")).status, 201);
+  const login = await logIn("nested-item-ids");
+  assert.equal(login.status, 200);
+  const cookie = login.cookie;
+  const inventory = await request("/api/clothing/inventory", { cookie });
+  const itemId = inventory.data.items[0]._id;
+
+  for (const nestedIds of [[], [itemId], [itemId, itemId]]) {
+    for (const [path, json, field] of [
+      ["/api/outfits", { name: "Nested IDs", clothingItems: [nestedIds] }, "clothingItems"],
+      ["/api/generator/generate", { selectedTypes: ["shirt"], lockedItems: [nestedIds] }, "lockedItems"],
+    ]) {
+      const response = await request(path, { method: "POST", cookie, json });
+      assert.equal(response.status, 400, `${path} must reject ${JSON.stringify(json)}`);
+      assert.ok(response.data.errors.some((error) => error.path === `${field}[0]`));
+    }
+  }
+});
+
 test("new passwords respect bcrypt's byte limit and validation omits submitted values", async () => {
   users.clear();
   clothingItems.clear();
