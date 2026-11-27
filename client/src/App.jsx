@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter as Router, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { clearDataCache, getProfile } from './dataCache';
 import LandingPage from './LandingPage';
 import LoginPage from './pages/LoginPage';
@@ -17,22 +17,15 @@ import PageTitle from './components/PageTitle';
 import './App.css';
 
 const WardrobeShell = () => {
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const [verifiedPath, setVerifiedPath] = useState(null);
+  const [sessionVerified, setSessionVerified] = useState(null);
   useEffect(() => {
     let active = true;
-    const verify = () => {
-      setVerifiedPath(null);
-      getProfile().then(() => { if (active) setVerifiedPath(pathname); })
-        .catch(() => { if (active) navigate('/login', { replace: true }); });
-    };
+    getProfile().then(() => { if (active) setSessionVerified(true); })
+      .catch(() => { if (active) setSessionVerified(false); });
     const endSession = () => {
       clearDataCache();
-      setVerifiedPath(null);
-      navigate('/login', { replace: true });
+      setSessionVerified(false);
     };
-    verify();
     window.addEventListener('malabis:unauthenticated', endSession);
     window.addEventListener('malabis:auth-changed', endSession);
     return () => {
@@ -40,13 +33,15 @@ const WardrobeShell = () => {
       window.removeEventListener('malabis:unauthenticated', endSession);
       window.removeEventListener('malabis:auth-changed', endSession);
     };
-  }, [navigate, pathname]);
-  if (verifiedPath !== pathname) return <main className="app-main" aria-busy="true"><p role="status">Checking your session…</p></main>;
+  }, []);
+  if (sessionVerified === false) return <Navigate to="/login" replace />;
   return (
   <div className="app-shell">
     <a className="skip-link" href="#main-content">Skip to content</a>
     <Navbar />
-    <main className="app-main" id="main-content" tabIndex={-1}><Outlet /></main>
+    <main className="app-main" id="main-content" tabIndex={-1} aria-busy={sessionVerified === null}>
+      {sessionVerified ? <Outlet /> : <p role="status">Checking your session…</p>}
+    </main>
   </div>
   );
 };
