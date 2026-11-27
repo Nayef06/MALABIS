@@ -17,8 +17,11 @@ export default function LoginPage() {
     event.preventDefault(); setError(''); setSubmitting(true);
     try {
       const response = await apiFetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
-      if (!response.ok) throw new Error('Incorrect username or password.');
-      clearDataCache(); navigate('/clothes');
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(response.status === 401 ? 'Incorrect username or password.' : (data.error || 'Could not log in. Try again.'));
+      }
+      clearDataCache({ broadcast: true }); navigate('/clothes');
     } catch (err) { setError(err.message || 'Could not log in. Try again.'); }
     finally { setSubmitting(false); }
   };

@@ -56,6 +56,7 @@ export const loginValidationSchema = {
     isString: true,
     trim: true,
     notEmpty: { errorMessage: "Username is required" },
+    isLength: { options: { max: 64 }, errorMessage: "Username must be 64 characters or fewer" },
   },
   password: {
     in: ["body"],
@@ -182,10 +183,11 @@ export const outfitNameValidationSchema = {
 export const generatorValidationSchema = {
   selectedTypes: {
     in: ["body"],
-    isArray: { errorMessage: "selectedTypes must be an array" },
+    isArray: { bail: true, options: { max: 5 }, errorMessage: "selectedTypes must contain at most 5 types" },
   },
   "selectedTypes.*": {
     in: ["body"],
+    isString: { bail: true, errorMessage: "Each selected type must be a string" },
     isIn: {
       options: [CLOTHING_TYPES.filter((type) => type !== "accessory")],
       errorMessage: "selectedTypes contains an unsupported type",
@@ -194,7 +196,7 @@ export const generatorValidationSchema = {
   lockedItems: {
     in: ["body"],
     optional: true,
-    isArray: { errorMessage: "lockedItems must be an array" },
+    isArray: { bail: true, options: { max: 20 }, errorMessage: "lockedItems must contain at most 20 IDs" },
   },
   "lockedItems.*": {
     in: ["body"],

@@ -14,6 +14,10 @@ import {
   asyncHandler,
   requireAuthentication,
   validateRequest,
+  rateLimit,
+  reserveUpload,
+  belowCollectionLimit,
+  MAX_INVENTORY_ITEMS,
 } from "../utils/helpers.mjs";
 import {
   getUserInventory,
@@ -27,6 +31,11 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 5 * 1024 * 1024,
+    files: 1,
+    fields: 6,
+    fieldSize: 2048,
+    fieldNameSize: 64,
+    parts: 7,
   },
   fileFilter: (_req, file, callback) => {
     const isImage = file.mimetype?.startsWith("image/");
@@ -40,33 +49,45 @@ const validateUploadedItem = checkSchema(Object.fromEntries(
 ));
 
 async function uploadTrackedImage(req, res) {
-  const result = await uploadToCloudinary(req.file, req.body.removeBackground === "true");
-  if (!result.success) {
-    res.status(502).json({ error: result.error || "Failed to upload image" });
-    return null;
-  }
-
   try {
-    const owner = await User.findOneAndUpdate({
-      _id: req.user._id,
-      deletingAccount: { $ne: true },
-    }, {
-      $addToSet: { uploadedImageIds: result.publicId },
-    });
-    if (!owner) {
-      const error = new Error("Authentication required.");
-      error.status = 401;
+    const result = await uploadToCloudinary(req.file, req.body.removeBackground === "true");
+    if (!result.success) {
+      res.status(502).json({ error: "Could not upload this image. Please try another photo or try again later." });
+      return null;
+    }
+
+    try {
+      const owner = await User.findOneAndUpdate({
+        _id: req.user._id,
+        deletingAccount: { $ne: true },
+        "uploadReservations._id": req.uploadReservation,
+      }, {
+        $addToSet: { uploadedImageIds: result.publicId },
+        $pull: { uploadReservations: { _id: req.uploadReservation } },
+      });
+      if (!owner) {
+        const error = new Error("Authentication required.");
+        error.status = 401;
+        throw error;
+      }
+    } catch (error) {
+      await deleteCloudinaryImages([result.publicId]).catch((cleanupError) => {
+        console.error("Could not clean up untracked image:", cleanupError);
+      });
       throw error;
     }
-  } catch (error) {
-    await deleteCloudinaryImages([result.publicId]).catch((cleanupError) => {
-      console.error("Could not clean up untracked image:", cleanupError);
-    });
-    throw error;
-  }
 
-  return result;
+    return result;
+  } finally {
+    await req.releaseUpload?.();
+  }
 }
+
+const limitUploads = [
+  rateLimit("uploads-ip", 200, 60 * 60 * 1000),
+  rateLimit("uploads-user", 60, 60 * 60 * 1000, (req) => String(req.user._id)),
+  reserveUpload,
+];
 
 async function discardUploadedImage(userId, publicId) {
   try {
@@ -96,6 +117,13 @@ router.get(
 router.post(
   "/api/clothing",
   requireAuthentication,
+  asyncHandler(async (req, res, next) => {
+    if (req.user.inventory.length >= MAX_INVENTORY_ITEMS) {
+      return res.status(409).json({ error: "Your closet is full. Remove an item before adding another." });
+    }
+    return next();
+  }),
+  ...limitUploads,
   upload.single("image"),
   asyncHandler(async (req, _res, next) => {
     await (req.file ? validateUploadedItem : validateItem).run(req);
@@ -118,12 +146,13 @@ router.post(
       savedItem = await newItem.save();
 
       const owner = await User.findOneAndUpdate(
-        { _id: req.user._id, deletingAccount: { $ne: true } },
+        { _id: req.user._id, deletingAccount: { $ne: true }, $expr: belowCollectionLimit("inventory", MAX_INVENTORY_ITEMS) },
         { $push: { inventory: savedItem._id } },
       );
       if (!owner) {
-        const error = new Error("Authentication required.");
-        error.status = 401;
+        const active = await User.exists({ _id: req.user._id, deletingAccount: { $ne: true } });
+        const error = new Error(active ? "Your closet is full." : "Authentication required.");
+        error.status = active ? 409 : 401;
         throw error;
       }
     } catch (err) {
@@ -204,6 +233,7 @@ router.patch(
 router.post(
   "/api/clothing/upload",
   requireAuthentication,
+  ...limitUploads,
   upload.single("image"),
   asyncHandler(async (req, res) => {
     if (!req.file) {

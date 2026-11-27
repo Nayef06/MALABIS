@@ -223,3 +223,27 @@ The repository includes separate Vercel configurations in `client/vercel.json` a
 2. Create a second Vercel project with `server` as its root directory.
 3. Add the server environment variables in Vercel. Production requires `MONGODB_URI` and `SESSION_SECRET`; image uploads also require the three Cloudinary variables.
 4. If the deployed client origin is not one of the server's built-in allowed origins, add it to `CLIENT_ORIGINS`.
+
+## Security controls
+
+Sessions expire 30 days after sign-in, including during continued use. Password changes require `currentPassword` together with the new `password`, revoke older sessions, and issue a new session to the current browser. `DELETE /api/auth/account` also requires a JSON body containing `currentPassword`. Display-name changes do not require the current password.
+
+All state-changing API requests require `X-Malabis-Request: 1`. The shared client API helper sends this header for JSON and multipart requests. Browser origins must also match the CORS allowlist; localhost is allowed by default only outside production. Custom API clients must send the header too.
+
+Authentication and upload limits use shared MongoDB counters with a TTL index in the `requestbudgets` collection. The database user must be able to create that collection and its expiry index. Protected operations return `503` if counter storage is unavailable, and exhausted budgets return `429` with `Retry-After`.
+
+| Operation | Budget |
+| --- | --- |
+| Login | 10 attempts per account and IP, and 100 per IP, per 15 minutes |
+| Signup | 20 attempts per IP per hour |
+| Profile changes and account deletion | 10 attempts per account per 15 minutes |
+| Clothing creation and uploads | 60 attempts per account and 200 per IP per hour |
+| Outfit creation | 100 attempts per account per hour |
+
+Accounts can hold up to 500 clothing records, 250 outfits, and 1,000 tracked uploaded images. Upload reservations prevent concurrent requests from exceeding the image limit; abandoned reservations expire after 10 minutes. Multipart forms accept one image and bounded metadata fields, and decoded images are limited to 50 million pixels. Inventory and outfit reads are bounded to the corresponding account limits, including for older accounts above those limits. These limits are defined in the existing server helpers and route files.
+
+Private browser caches stay in memory and require server identity verification before reuse. Legacy private session-storage entries are removed. A local-storage notification containing no account records coordinates sign-in changes between tabs. Failed logout requests show an error so users can retry.
+
+Vercel frontend response headers enforce CSP, framing restrictions, MIME sniffing protection, and a referrer policy; the API sets its own response headers. If the production API origin changes from `https://api.malabis.io`, update `connect-src` in `client/vercel.json` along with `VITE_API_BASE_URL`. Docker database ports bind to loopback for local development.
+
+For this security update, deploy the client first and then the API. Existing sessions use an older format and will require sign-in again after the API deploys. Users with an older client tab must refresh to receive the required write header. No package installation or data migration is required for this update; MongoDB initializes the counter collection and index on server startup. The implementation and validation status are recorded in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).

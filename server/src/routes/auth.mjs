@@ -5,6 +5,9 @@ import {
   hashPassword,
   requireAuthentication,
   validateRequest,
+  rateLimit,
+  sensitiveActionLimit,
+  verifyCurrentPassword,
 } from "../utils/helpers.mjs";
 import {
   createUserValidationSchema,
@@ -23,6 +26,8 @@ const router = Router();
 
 router.post(
   "/api/auth/login",
+  rateLimit("login-ip", 100, 15 * 60 * 1000),
+  rateLimit("login-account", 10, 15 * 60 * 1000, (req) => [req.ip, typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 64) : ""]),
   checkSchema(loginValidationSchema),
   validateRequest,
   passport.authenticate("local"),
@@ -51,6 +56,7 @@ router.post("/api/auth/logout", requireAuthentication, (req, res, next) => {
 
 router.post(
   "/api/auth/signup",
+  rateLimit("signup", 20, 60 * 60 * 1000),
   checkSchema(createUserValidationSchema),
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -92,8 +98,10 @@ router.post(
 router.post(
   "/api/auth/update-profile",
   requireAuthentication,
+  sensitiveActionLimit,
   checkSchema(profileValidationSchema),
   validateRequest,
+  (req, res, next) => req.body.password === undefined ? next() : verifyCurrentPassword(req, res, next),
   asyncHandler(async (req, res) => {
     const { displayName, password } = req.body;
     if (displayName === undefined && password === undefined) {
@@ -104,13 +112,19 @@ router.post(
     if (displayName !== undefined) update.displayName = displayName;
     if (password !== undefined) update.password = await hashPassword(password);
 
-    const user = await User.findByIdAndUpdate(req.user._id, update, {
-      runValidators: true,
+    const user = await User.findOneAndUpdate({ _id: req.user._id, password: req.user.password }, {
+      $set: update,
+      ...(password === undefined ? {} : { $inc: { sessionVersion: 1 } }),
+    }, {
+      runValidators: true, new: true,
     });
     if (!user) {
       return res.status(401).json({ error: "Authentication required." });
     }
 
+    if (password !== undefined) {
+      await new Promise((resolve, reject) => req.login(user, (error) => error ? reject(error) : resolve()));
+    }
     return res.sendStatus(200);
   }),
 );
@@ -118,12 +132,15 @@ router.post(
 router.delete(
   "/api/auth/account",
   requireAuthentication,
+  sensitiveActionLimit,
+  verifyCurrentPassword,
   asyncHandler(async (req, res) => {
     const userId = req.user._id;
     const staleBefore = new Date(Date.now() - 10 * 60 * 1000);
     const user = await User.findOneAndUpdate(
       {
         _id: userId,
+        password: req.user.password,
         $or: [
           { deletingAccount: { $ne: true } },
           { deletionStartedAt: { $lt: staleBefore } },

@@ -18,6 +18,8 @@ import MongoStore from "connect-mongo";
 import "./strategies/local-strategy.mjs";
 import cors from "cors";
 import { initializeRedis, redisStatus } from "./utils/redis.mjs";
+import { SESSION_MAX_AGE_MS } from "./utils/helpers.mjs";
+import { RequestBudget } from "./models/user.mjs";
 
 const isTest = process.env.NODE_ENV === "test";
 const requiredEnvironmentVariables = ["MONGODB_URI", "SESSION_SECRET"];
@@ -33,13 +35,14 @@ if (!isTest) {
   }
 
   await mongoose.connect(process.env.MONGODB_URI);
+  await RequestBudget.init();
   console.log("Connected to MongoDB");
   await initializeRedis();
 }
 
 const defaultOrigins = [
   "https://malabis-frontend.vercel.app",
-  "http://localhost:5173",
+  ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173"]),
   "https://www.malabis.io",
   "https://malabis.io",
 ];
@@ -56,7 +59,7 @@ const sessionOptions = {
   resave: false,
   rolling: true,
   cookie: {
-    maxAge: 30 * 24 * 60 * 60 * 1000,
+    maxAge: SESSION_MAX_AGE_MS,
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -71,19 +74,62 @@ if (!isTest) {
 
 const app = express();
 app.disable("x-powered-by");
-app.set("trust proxy", 1);
+app.set("trust proxy", process.env.VERCEL ? 1 : "loopback");
+app.use((_req, res, next) => {
+  res.set({
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  });
+  next();
+});
 app.use(cors({
   origin(origin, callback) {
     callback(null, !origin || allowedOrigins.has(origin));
   },
   credentials: true,
+  allowedHeaders: ["Content-Type", "X-Malabis-Request"],
 }));
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  res.set("Cache-Control", "private, no-store");
+  const origin = req.get("Origin");
+  if ((origin && !allowedOrigins.has(origin)) || req.get("X-Malabis-Request") !== "1"
+    || (!origin && req.get("Sec-Fetch-Site") === "cross-site")) {
+    return res.status(403).json({ error: "Request origin could not be verified." });
+  }
+  return next();
+});
 app.use(express.json({ limit: "1mb" }));
+// Bound arrays before express-validator expands wildcard field chains.
+app.use((req, res, next) => {
+  for (const [field, max] of [["selectedTypes", 5], ["lockedItems", 20], ["clothingItems", 20]]) {
+    if (Array.isArray(req.body?.[field]) && req.body[field].length > max) {
+      return res.status(400).json({ error: `${field} must contain at most ${max} entries.` });
+    }
+  }
+  return next();
+});
 app.use(cookieParser(process.env.COOKIE_SECRET));
 app.use(session(sessionOptions));
 
 app.use(passport.initialize());
 app.use(passport.session());
+app.use((req, res, next) => {
+  if (req.session?.passport && !req.user) {
+    return req.session.destroy((error) => {
+      res.clearCookie("malabis.sid");
+      next(error);
+    });
+  }
+  if (req.user) {
+    const remaining = SESSION_MAX_AGE_MS - (Date.now() - req.session.passport.user.issuedAt);
+    req.session.cookie.maxAge = remaining;
+  }
+  return next();
+});
 
 app.get("/api/health", (_req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1;
@@ -110,9 +156,12 @@ app.use((error, _req, res, next) => {
   if (error.code === "LIMIT_FILE_SIZE") {
     status = 413;
     message = "Image must be 5 MB or smaller.";
-  } else if (error.code === "LIMIT_UNEXPECTED_FILE") {
+  } else if (["LIMIT_UNEXPECTED_FILE", "LIMIT_FILE_COUNT"].includes(error.code)) {
     status = 400;
     message = "Upload a single image using the image field.";
+  } else if (["LIMIT_FIELD_COUNT", "LIMIT_PART_COUNT", "LIMIT_FIELD_VALUE", "LIMIT_FIELD_KEY"].includes(error.code)) {
+    status = 413;
+    message = "Upload form contains too many fields or a field is too large.";
   } else if (error.message === "Only image files are allowed") {
     status = 400;
     message = error.message;

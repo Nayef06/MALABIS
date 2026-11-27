@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readdir } from "node:fs/promises";
-import test, { after, before } from "node:test";
+import test, { after, before, beforeEach } from "node:test";
 import sharp from "sharp";
 import { defaultClothingItems } from "../src/utils/defaultClothing.mjs";
 import { defaultClothingItems as previewClothingItems } from "../../client/src/starterClothing.mjs";
@@ -11,10 +11,10 @@ process.env.SESSION_SECRET = "malabis-test-session-secret";
 
 const [
   { default: app },
-  { User },
+  { User, RequestBudget },
   { ClothingItem },
   { Outfit },
-  { comparePassword, hashPassword },
+  { comparePassword, hashPassword, rateLimit, MAX_INVENTORY_ITEMS, MAX_OUTFITS, MAX_UPLOADED_IMAGES },
   { generateOutfit },
   { default: cloudinary, uploadToCloudinary },
   redis,
@@ -32,6 +32,7 @@ const [
 const users = new Map();
 const clothingItems = new Map();
 const outfits = new Map();
+const budgets = new Map();
 const restorations = [];
 let server;
 let baseUrl;
@@ -112,6 +113,14 @@ class FakeQuery {
 }
 
 function applyUserUpdate(user, update) {
+  for (const [field, amount] of Object.entries(update.$inc ?? {})) user[field] = (user[field] ?? 0) + amount;
+  if (update.$push?.uploadReservations) user.uploadReservations.push(update.$push.uploadReservations);
+  if (update.$pull?.uploadReservations) {
+    const condition = update.$pull.uploadReservations;
+    user.uploadReservations = user.uploadReservations.filter((entry) => (
+      condition._id ? entry._id !== condition._id : !(entry.expiresAt <= condition.expiresAt.$lte)
+    ));
+  }
   if (update.$push?.inventory) user.inventory.push(update.$push.inventory);
   if (update.$push?.outfits) user.outfits.push(update.$push.outfits);
   if (update.$addToSet?.uploadedImageIds && !user.uploadedImageIds.includes(update.$addToSet.uploadedImageIds)) {
@@ -139,7 +148,33 @@ function applyUserUpdate(user, update) {
   user.set({ ...update.$set, ...directUpdate });
 }
 
+function evaluateExpression(expression, user) {
+  if (typeof expression === "string" && expression.startsWith("$")) return user[expression.slice(1)];
+  if (Array.isArray(expression)) return expression.map((value) => evaluateExpression(value, user));
+  if (expression && typeof expression === "object") {
+    if (expression.$ifNull) {
+      const values = evaluateExpression(expression.$ifNull, user);
+      return values[0] ?? values[1];
+    }
+    if (expression.$size) return evaluateExpression(expression.$size, user).length;
+    if (expression.$add) return evaluateExpression(expression.$add, user).reduce((a, b) => a + b, 0);
+    if (expression.$lt) {
+      const [a, b] = evaluateExpression(expression.$lt, user);
+      return a < b;
+    }
+  }
+  return expression;
+}
+
 function installModelDoubles() {
+  replace(RequestBudget, "findOneAndUpdate", async (query, update, options) => {
+    let budget = budgets.get(query._id);
+    if (!budget && !options?.upsert) return null;
+    budget ??= { count: 0, ...update.$setOnInsert };
+    budget.count += update.$inc.count;
+    budgets.set(query._id, budget);
+    return { ...budget };
+  });
   replace(User.prototype, "save", async function saveUser() {
     users.set(asId(this), this);
     return this;
@@ -162,6 +197,7 @@ function installModelDoubles() {
   replace(User, "exists", async (query) => {
     const user = users.get(asId(query._id));
     if (!user) return null;
+    if (query.deletingAccount?.$ne === true && user.deletingAccount) return null;
     if (query.inventory && !includesId(user.inventory, query.inventory)) return null;
     if (query.outfits && !includesId(user.outfits, query.outfits)) return null;
     return { _id: user._id };
@@ -181,6 +217,9 @@ function installModelDoubles() {
   replace(User, "findOneAndUpdate", async (query, update) => {
     const user = users.get(asId(query._id));
     if (!user) return null;
+    if (query.password && user.password !== query.password) return null;
+    if (query.$expr && !evaluateExpression(query.$expr, user)) return null;
+    if (query["uploadReservations._id"] && !user.uploadReservations.some((entry) => entry._id === query["uploadReservations._id"])) return null;
     if (query.deletingAccount?.$ne === true && user.deletingAccount) return null;
     if (query.$or && user.deletingAccount
       && !(user.deletionStartedAt < query.$or[1].deletionStartedAt.$lt)) return null;
@@ -254,6 +293,7 @@ function installModelDoubles() {
 
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
+  if (!headers.has("x-malabis-request")) headers.set("x-malabis-request", "1");
   let body = options.body;
   if (options.json !== undefined) {
     headers.set("content-type", "application/json");
@@ -303,6 +343,8 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
+beforeEach(() => budgets.clear());
+
 after(async () => {
   for (const [target, property, original] of restorations.reverse()) {
     target[property] = original;
@@ -316,6 +358,216 @@ test("health responses are never cached", async () => {
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.data.database, "disconnected");
+});
+
+test("password changes and deletion require current credentials and revoke older sessions", async () => {
+  assert.equal((await signUp("secure-account")).status, 201);
+  const first = await logIn("secure-account");
+  const second = await logIn("secure-account");
+  for (const [currentPassword, expected] of [[undefined, 400], [42, 400], ["incorrect", 403]]) {
+    const response = await request("/api/auth/update-profile", {
+      method: "POST", cookie: first.cookie,
+      json: { password: "new-secure-password", currentPassword },
+    });
+    assert.equal(response.status, expected);
+  }
+  assert.equal((await request("/api/auth/update-profile", {
+    method: "POST", cookie: first.cookie, json: { displayName: "Updated Name" },
+  })).status, 200);
+  assert.equal((await request("/api/auth/status", { cookie: second.cookie })).status, 200);
+  const changed = await request("/api/auth/update-profile", {
+    method: "POST", cookie: first.cookie,
+    json: { password: "new-secure-password", currentPassword: "password123" },
+  });
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.cookie, first.cookie);
+  for (const cookie of [first.cookie, second.cookie]) {
+    assert.equal((await request("/api/auth/status", { cookie })).status, 401);
+  }
+  assert.equal((await request("/api/auth/status", { cookie: changed.cookie })).status, 200);
+  assert.equal((await logIn("secure-account", "password123")).status, 401);
+  assert.equal((await logIn("secure-account", "new-secure-password")).status, 200);
+  for (const [currentPassword, expected] of [[undefined, 400], ["incorrect", 403]]) {
+    assert.equal((await request("/api/auth/account", {
+      method: "DELETE", cookie: changed.cookie, json: { currentPassword },
+    })).status, expected);
+  }
+  assert.equal((await request("/api/auth/account", {
+    method: "DELETE", cookie: changed.cookie, json: { currentPassword: "new-secure-password" },
+  })).status, 204);
+});
+
+test("unsafe requests require the write header and an approved browser origin", async () => {
+  await signUp("csrf-account");
+  const { cookie } = await logIn("csrf-account");
+  const beforeCount = clothingItems.size;
+  for (const headers of [
+    { "x-malabis-request": "", origin: "https://www.malabis.io" },
+    { origin: "https://untrusted.malabis.io" },
+    { origin: "null" },
+    { "sec-fetch-site": "cross-site" },
+  ]) {
+    const form = new FormData();
+    form.append("name", "Forged item");
+    const response = await request("/api/clothing", { method: "POST", cookie, headers, body: form });
+    assert.equal(response.status, 403);
+  }
+  assert.equal(clothingItems.size, beforeCount);
+  const allowed = await request("/api/clothing", {
+    method: "POST", cookie, headers: { origin: "https://www.malabis.io" },
+    json: { name: "Allowed", type: "shirt", color: "black", imageLink: "https://example.com/image.png" },
+  });
+  assert.equal(allowed.status, 201);
+  const health = await request("/api/health");
+  assert.match(health.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.equal(health.headers.get("x-frame-options"), "DENY");
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("shared authentication budgets throttle attempts and recover after expiry", async (t) => {
+  await signUp("limited-account");
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.equal((await logIn("limited-account", "wrong-password")).status, 401);
+  }
+  const blocked = await logIn("limited-account");
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) > 0);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 16 * 60 * 1000);
+  assert.equal((await logIn("limited-account")).status, 200);
+});
+
+test("independent rate limit middleware share atomic budgets and fail closed", async (t) => {
+  function run(middleware) {
+    return new Promise((resolve, reject) => {
+      const response = {
+        set() { return this; },
+        status(value) { this.statusCode = value; return this; },
+        json() { resolve(this.statusCode); },
+      };
+      middleware({ ip: "192.0.2.1" }, response, (error) => error ? reject(error) : resolve(200));
+    });
+  }
+  const firstInstance = rateLimit("shared-test", 2, 60_000);
+  const secondInstance = rateLimit("shared-test", 2, 60_000);
+  const statuses = await Promise.all(Array.from({ length: 10 }, (_, i) => run(i % 2 ? firstInstance : secondInstance)));
+  assert.equal(statuses.filter((status) => status === 200).length, 2);
+  assert.equal(statuses.filter((status) => status === 429).length, 8);
+  t.mock.method(RequestBudget, "findOneAndUpdate", async () => { throw new Error("unavailable"); });
+  t.mock.method(console, "error", () => {});
+  assert.equal(await run(firstInstance), 503);
+});
+
+test("concurrent collection writes cannot exceed the final available slot", async () => {
+  await signUp("quota-account");
+  const { cookie } = await logIn("quota-account");
+  const owner = [...users.values()].find((user) => user.username === "quota-account");
+  const itemId = owner.inventory[0];
+  owner.inventory = Array.from({ length: MAX_INVENTORY_ITEMS - 1 }, () => itemId);
+  const itemCount = clothingItems.size;
+  const creates = await Promise.all(Array.from({ length: 2 }, () => request("/api/clothing", {
+    method: "POST", cookie,
+    json: { name: "Last slot", type: "shirt", color: "black", imageLink: "https://example.com/item.png" },
+  })));
+  assert.deepEqual(creates.map((response) => response.status).sort(), [201, 409]);
+  assert.equal(owner.inventory.length, MAX_INVENTORY_ITEMS);
+  assert.equal(clothingItems.size, itemCount + 1);
+  owner.outfits = Array.from({ length: MAX_OUTFITS - 1 }, () => itemId);
+  const outfitCount = outfits.size;
+  const saves = await Promise.all(Array.from({ length: 2 }, () => request("/api/outfits", {
+    method: "POST", cookie, json: { name: "Last outfit", clothingItems: [asId(itemId)] },
+  })));
+  assert.deepEqual(saves.map((response) => response.status).sort(), [201, 409]);
+  assert.equal(owner.outfits.length, MAX_OUTFITS);
+  assert.equal(outfits.size, outfitCount + 1);
+});
+
+test("multipart and generator workloads reject excessive fields and array sizes", async () => {
+  await signUp("bounded-account");
+  const { cookie } = await logIn("bounded-account");
+  for (const oversizedField of [false, true]) {
+    const body = new FormData();
+    if (oversizedField) body.append("padding", "x".repeat(80_000));
+    else for (let i = 0; i < 8; i += 1) body.append(`field${i}`, "x");
+    assert.equal((await request("/api/clothing/upload", { method: "POST", cookie, body })).status, 413);
+  }
+  for (const json of [
+    { selectedTypes: Array(1000).fill("shirt") },
+    { selectedTypes: ["shirt"], lockedItems: Array(1000).fill("000000000000000000000000") },
+  ]) {
+    assert.equal((await request("/api/generator/generate", { method: "POST", cookie, json })).status, 400);
+  }
+});
+
+test("upload reservations enforce concurrency limits and release expired slots", async (t) => {
+  await signUp("upload-quota-account");
+  const { cookie } = await logIn("upload-quota-account");
+  const owner = [...users.values()].find((user) => user.username === "upload-quota-account");
+  owner.uploadedImageIds = Array.from({ length: MAX_UPLOADED_IMAGES - 1 }, (_, i) => `existing-${i}`);
+  const names = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+  const previous = names.map((name) => process.env[name]);
+  names.forEach((name) => { process.env[name] = "test"; });
+  let release;
+  let started;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const processing = new Promise((resolve) => { started = resolve; });
+  let uploads = 0;
+  t.mock.method(cloudinary.uploader, "upload", async () => {
+    uploads += 1;
+    started();
+    await gate;
+    return { secure_url: "https://example.com/photo.png", public_id: `uploaded-${uploads}` };
+  });
+  const buffer = await sharp({ create: { width: 1, height: 1, channels: 4, background: "#fff" } }).png().toBuffer();
+  const upload = () => {
+    const body = new FormData();
+    body.append("image", new Blob([buffer], { type: "image/png" }), "item.png");
+    return request("/api/clothing/upload", { method: "POST", cookie, body });
+  };
+  try {
+    const first = upload();
+    await processing;
+    assert.equal(owner.uploadReservations.length, 1);
+    assert.equal((await upload()).status, 409);
+    release();
+    assert.equal((await first).status, 200);
+    assert.equal(uploads, 1);
+    assert.equal(owner.uploadedImageIds.length, MAX_UPLOADED_IMAGES);
+    assert.equal(owner.uploadReservations.length, 0);
+    assert.equal((await upload()).status, 409);
+    owner.uploadedImageIds.pop();
+    owner.uploadReservations.push({ _id: "expired", expiresAt: new Date(Date.now() - 1) });
+    assert.equal((await upload()).status, 200);
+    assert.equal(owner.uploadReservations.length, 0);
+  } finally {
+    release();
+    names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
+  }
+});
+
+test("provider diagnostics and excessive decoded image sizes stay behind upload errors", async (t) => {
+  await signUp("upload-error-account");
+  const { cookie } = await logIn("upload-error-account");
+  const names = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+  const previous = names.map((name) => process.env[name]);
+  names.forEach((name) => { process.env[name] = "test"; });
+  let calls = 0;
+  t.mock.method(cloudinary.uploader, "upload", async () => { calls += 1; throw new Error("private-provider-marker"); });
+  t.mock.method(console, "error", () => {});
+  try {
+    const normal = await sharp({ create: { width: 1, height: 1, channels: 4, background: "#fff" } }).png().toBuffer();
+    for (const [image, type] of [[normal, "image/png"], [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="10000"></svg>'), "image/svg+xml"]]) {
+      const body = new FormData();
+      body.append("image", new Blob([image], { type }), "item.png");
+      const response = await request("/api/clothing/upload", { method: "POST", cookie, body });
+      assert.equal(response.status, 502);
+      assert.equal(response.data.error, "Could not upload this image. Please try another photo or try again later.");
+      assert.ok(!JSON.stringify(response.data).includes("private-provider-marker"));
+    }
+    assert.equal(calls, 1);
+  } finally {
+    names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
+  }
 });
 
 test("password helpers hash and verify asynchronously", async () => {
@@ -474,6 +726,34 @@ test("outfit and generator requests reject nested item ID arrays", async () => {
   }
 });
 
+test("generator requests reject non-string clothing types", async () => {
+  assert.equal((await signUp("invalid-selected-types")).status, 201);
+  const login = await logIn("invalid-selected-types");
+  assert.equal(login.status, 200);
+
+  for (const type of [["shirt"], ["shirt", "pants"], [], null, 42, true, {}]) {
+    const response = await request("/api/generator/generate", {
+      method: "POST",
+      cookie: login.cookie,
+      json: { selectedTypes: [type] },
+    });
+    assert.equal(response.status, 400, `Must reject clothing type ${JSON.stringify(type)}`);
+    assert.ok(response.data.errors.some((error) => (
+      error.path === "selectedTypes[0]"
+      && error.msg === "Each selected type must be a string"
+    )));
+  }
+
+  const response = await request("/api/generator/generate", {
+    method: "POST",
+    cookie: login.cookie,
+    json: { selectedTypes: ["shirt", "pants"] },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.success, true);
+  assert.deepEqual(response.data.outfit.map((item) => item.type), ["shirt", "pants"]);
+});
+
 test("new passwords respect bcrypt's byte limit and validation omits submitted values", async () => {
   users.clear();
   clothingItems.clear();
@@ -515,7 +795,7 @@ test("new passwords respect bcrypt's byte limit and validation omits submitted v
   assert.equal((await logIn("password-limits", password)).status, 200);
 
   const update = await request("/api/auth/update-profile", {
-    method: "POST", cookie: login.cookie, json: { password: "updated-password" },
+    method: "POST", cookie: login.cookie, json: { password: "updated-password", currentPassword: password },
   });
   assert.equal(update.status, 200);
   assert.equal((await logIn("password-limits", password)).status, 401);
@@ -608,7 +888,7 @@ test("image uploads are normalized before the configured Cloudinary call", async
     let result = await uploadToCloudinary({ buffer: png }, false);
     assert.deepEqual(result, {
       success: false,
-      error: "Image upload service is not configured.",
+      error: "Could not upload this image. Please try another photo or try again later.",
     });
 
     process.env.CLOUDINARY_CLOUD_NAME = "test-cloud";
@@ -638,7 +918,7 @@ test("image uploads are normalized before the configured Cloudinary call", async
       throw new Error("upload unavailable");
     };
     result = await uploadToCloudinary({ buffer: png }, false);
-    assert.deepEqual(result, { success: false, error: "upload unavailable" });
+    assert.deepEqual(result, { success: false, error: "Could not upload this image. Please try another photo or try again later." });
   } finally {
     console.error = originalError;
     cloudinary.uploader.upload = originalUpload;
@@ -728,9 +1008,10 @@ test("Cloudinary upload preparation bounds decoded image size and preserves imag
   }
 });
 
-test("sessions renew for 30 days on activity and expire after inactivity", async (t) => {
+test("sessions expire 30 days after sign-in even with activity", async (t) => {
   const day = 24 * 60 * 60 * 1000;
   let now = Math.floor(Date.now() / 1000) * 1000;
+  const signedInAt = now;
   t.mock.method(Date, "now", () => now);
 
   function assertSessionExpiry(response) {
@@ -740,7 +1021,7 @@ test("sessions renew for 30 days on activity and expire after inactivity", async
     assert.match(cookie, /; SameSite=Lax/);
     const expires = cookie.match(/; Expires=([^;]+)/);
     assert.ok(expires);
-    assert.equal(new Date(expires[1]).getTime(), now + 30 * day);
+    assert.equal(new Date(expires[1]).getTime(), signedInAt + 30 * day);
   }
 
   const anonymous = await request("/api/auth/status");
@@ -752,9 +1033,9 @@ test("sessions renew for 30 days on activity and expire after inactivity", async
   assert.equal(login.status, 200);
   assertSessionExpiry(login);
 
-  // Each read extends the session, including beyond the initial login expiry.
+  // Activity cannot extend the cookie beyond its original absolute expiry.
   for (let visit = 0; visit < 2; visit += 1) {
-    now += 28 * day;
+    now += 14 * day;
     const response = await request("/api/auth/status", { cookie: login.cookie });
     assert.equal(response.status, 200);
     assert.equal(response.data.username, "session-lifetime");
@@ -763,10 +1044,10 @@ test("sessions renew for 30 days on activity and expire after inactivity", async
   }
 
   // Replaying the cookie after the idle timeout cannot restore the session.
-  now += 31 * day;
+  now += 3 * day;
   const expired = await request("/api/auth/status", { cookie: login.cookie });
   assert.equal(expired.status, 401);
-  assert.equal(expired.headers.get("set-cookie"), null);
+  assert.ok(!expired.headers.get("set-cookie") || /Expires=Thu, 01 Jan 1970/.test(expired.headers.get("set-cookie")));
 });
 
 test("API workflow covers auth, wardrobe, outfits, generation, and failures", async () => {
@@ -1145,6 +1426,7 @@ test("API workflow covers auth, wardrobe, outfits, generation, and failures", as
   response = await request("/api/auth/account", {
     method: "DELETE",
     cookie: bobCookie,
+    json: { currentPassword: "password123" },
   });
   assert.equal(response.status, 204);
   assert.equal([...users.values()].some((user) => user.username === "bob"), false);
@@ -1179,7 +1461,7 @@ test("account deletion requires a session and only deletes the signed-in account
 
   let response = await request("/api/auth/account", {
     method: "DELETE",
-    json: { userId: asId(other) },
+    json: { userId: asId(other), currentPassword: "password123" },
   });
   assert.equal(response.status, 401);
   assert.equal(users.has(asId(owner)), true);
@@ -1188,7 +1470,7 @@ test("account deletion requires a session and only deletes the signed-in account
   response = await request(`/api/auth/account?userId=${asId(other)}`, {
     method: "DELETE",
     cookie: ownerCookie,
-    json: { userId: asId(other) },
+    json: { userId: asId(other), currentPassword: "password123" },
   });
   assert.equal(response.status, 204);
   assert.equal(users.has(asId(owner)), false);
@@ -1316,7 +1598,7 @@ test("multipart item creation validates first and cleans up failed saves", async
       assert.equal(owner.inventory.length, inventoryBefore.length + 1);
       assert.ok(owner.uploadedImageIds.includes(`malabis-clothing/multipart-${uploaded}`));
       cleanupUnavailable = false;
-      const deletion = await request("/api/auth/account", { method: "DELETE", cookie });
+      const deletion = await request("/api/auth/account", { method: "DELETE", cookie, json: { currentPassword: "password123" } });
       assert.equal(deletion.status, 204);
       assert.ok(destroyed.filter((id) => id === `malabis-clothing/multipart-${uploaded}`).length === 2);
     });
@@ -1392,7 +1674,7 @@ test("account deletion removes saved and unsaved uploads and can retry a provide
     owner.deletingAccount = true;
     owner.deletionStartedAt = new Date(Date.now() - 11 * 60 * 1000);
 
-    let deletion = await request("/api/auth/account", { method: "DELETE", cookie });
+    let deletion = await request("/api/auth/account", { method: "DELETE", cookie, json: { currentPassword: "password123" } });
     assert.equal(deletion.status, 500);
     assert.equal(users.has(asId(owner)), true);
     assert.equal(owner.deletingAccount, false);
@@ -1400,7 +1682,7 @@ test("account deletion removes saved and unsaved uploads and can retry a provide
     assert.equal(clothingItems.has(asId(owner.inventory.at(-1))), true);
 
     failSecondImage = false;
-    deletion = await request("/api/auth/account", { method: "DELETE", cookie });
+    deletion = await request("/api/auth/account", { method: "DELETE", cookie, json: { currentPassword: "password123" } });
     assert.equal(deletion.status, 204);
     assert.equal(users.has(asId(owner)), false);
     assert.equal(clothingItems.has(asId(owner.inventory.at(-1))), false);

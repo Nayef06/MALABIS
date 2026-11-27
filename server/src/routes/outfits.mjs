@@ -12,6 +12,9 @@ import {
   asyncHandler,
   requireAuthentication,
   validateRequest,
+  belowCollectionLimit,
+  MAX_OUTFITS,
+  rateLimit,
 } from "../utils/helpers.mjs";
 import { getUserOutfits, invalidateOutfits } from "../services/userData.mjs";
 
@@ -30,10 +33,14 @@ router.get(
 router.post(
   "/api/outfits",
   requireAuthentication,
+  rateLimit("outfit-create", 100, 60 * 60 * 1000, (req) => String(req.user._id)),
   checkSchema(outfitValidationSchema),
   validateRequest,
   asyncHandler(async (req, res) => {
     const { name, clothingItems } = req.body;
+    if (req.user.outfits.length >= MAX_OUTFITS) {
+      return res.status(409).json({ error: "Your saved outfits are full. Remove an outfit before adding another." });
+    }
     const normalizedItemIds = clothingItems.map((itemId) => itemId.toLowerCase());
     const uniqueItemIds = new Set(normalizedItemIds);
     if (uniqueItemIds.size !== clothingItems.length) {
@@ -64,12 +71,13 @@ router.post(
     try {
       savedOutfit = await newOutfit.save();
       const owner = await User.findOneAndUpdate(
-        { _id: req.user._id, deletingAccount: { $ne: true } },
+        { _id: req.user._id, deletingAccount: { $ne: true }, $expr: belowCollectionLimit("outfits", MAX_OUTFITS) },
         { $push: { outfits: savedOutfit._id } },
       );
       if (!owner) {
         await Outfit.findByIdAndDelete(savedOutfit._id);
-        return res.status(401).json({ error: "Authentication required." });
+        const active = await User.exists({ _id: req.user._id, deletingAccount: { $ne: true } });
+        return res.status(active ? 409 : 401).json({ error: active ? "Your saved outfits are full." : "Authentication required." });
       }
 
       await invalidateOutfits(req.user._id);

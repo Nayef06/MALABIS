@@ -24,7 +24,7 @@ function configureCloudinary() {
 export const uploadToCloudinary = async (file, removeBackground = true) => {
   try {
     configureCloudinary();
-    const processedImageBuffer = await sharp(file.buffer)
+    const processedImageBuffer = await sharp(file.buffer, { limitInputPixels: 50_000_000 })
       .autoOrient()
       .resize({
         width: MAX_UPLOAD_EDGE,
@@ -45,6 +45,7 @@ export const uploadToCloudinary = async (file, removeBackground = true) => {
     const dataURI = `data:image/png;base64,${b64}`;
 
     const uploadOptions = {
+      timeout: 60_000,
       folder: "malabis-clothing",
       resource_type: "image",
       format: "png",
@@ -70,10 +71,10 @@ export const uploadToCloudinary = async (file, removeBackground = true) => {
       publicId: result.public_id,
     };
   } catch (error) {
-    console.error("Cloudinary upload error:", error);
+    console.error("Cloudinary upload failed:", error.name || "ProviderError");
     return {
       success: false,
-      error: error.message,
+      error: "Could not upload this image. Please try another photo or try again later.",
     };
   }
 };

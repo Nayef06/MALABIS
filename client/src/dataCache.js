@@ -1,55 +1,44 @@
 import { apiFetch } from './api';
 
-const STORAGE_KEY = 'malabis:data-cache:v1';
-
-function readStoredCache() {
-  try {
-    return JSON.parse(sessionStorage.getItem(STORAGE_KEY)) || {};
-  } catch {
-    return {};
-  }
-}
+const AUTH_CHANGE_KEY = 'malabis:auth-change';
+// Discard private records persisted by older versions. Private data now stays
+// in memory and is only reused after the server confirms the account identity.
+try { sessionStorage.removeItem('malabis:data-cache:v1'); } catch {}
 
 const cache = {
+  ownerId: null,
   inventory: null,
   outfits: null,
   profile: null,
-  ...readStoredCache(),
 };
 
 const pending = {};
-
-function persist() {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
-  } catch {
-    // The in-memory cache still works when storage is unavailable or full.
-  }
-}
+let generation = 0;
 
 async function loadOnce(key, endpoint, responseKey) {
+  await getProfile();
   if (Array.isArray(cache[key])) return cache[key];
   if (pending[key]) return pending[key];
 
-  pending[key] = apiFetch(endpoint)
+  const startedAt = generation;
+  const request = apiFetch(endpoint)
     .then(async response => {
       if (!response.ok) throw new Error(`Failed to load ${key}`);
       const data = await response.json();
+      if (startedAt !== generation) throw new Error('Session changed. Please try again.');
       cache[key] = data[responseKey] || [];
-      persist();
       return cache[key];
     })
     .finally(() => {
-      delete pending[key];
+      if (pending[key] === request) delete pending[key];
     });
-
-  return pending[key];
+  pending[key] = request;
+  return request;
 }
 
 function update(key, updater) {
   if (!Array.isArray(cache[key])) return null;
   cache[key] = updater(cache[key]);
-  persist();
   return cache[key];
 }
 
@@ -59,7 +48,6 @@ export function getInventory() {
 
 export function setInventory(items) {
   cache.inventory = items;
-  persist();
   return cache.inventory;
 }
 
@@ -100,29 +88,32 @@ function safeProfile(profile = {}) {
 }
 
 export function getProfile() {
-  if (cache.profile && typeof cache.profile === 'object' && !Array.isArray(cache.profile)) {
-    cache.profile = safeProfile(cache.profile);
-    return Promise.resolve(cache.profile);
-  }
   if (pending.profile) return pending.profile;
 
-  pending.profile = apiFetch('/api/auth/status')
+  const startedAt = generation;
+  const request = apiFetch('/api/auth/status')
     .then(async response => {
       if (!response.ok) throw new Error('Failed to load profile');
-      cache.profile = safeProfile(await response.json());
-      persist();
+      const profile = safeProfile(await response.json());
+      if (!profile._id || startedAt !== generation) throw new Error('Session changed. Please sign in again.');
+      if (cache.ownerId && cache.ownerId !== profile._id) clearDataCache();
+      cache.ownerId = profile._id;
+      cache.profile = profile;
       return cache.profile;
     })
+    .catch(error => {
+      if (startedAt === generation) clearDataCache();
+      throw error;
+    })
     .finally(() => {
-      delete pending.profile;
+      if (pending.profile === request) delete pending.profile;
     });
-
-  return pending.profile;
+  pending.profile = request;
+  return request;
 }
 
 export function updateProfile(changes) {
   cache.profile = safeProfile({ ...(cache.profile || {}), ...changes });
-  persist();
   return cache.profile;
 }
 
@@ -148,7 +139,9 @@ export function removeOutfit(outfitId) {
   return update('outfits', outfits => outfits.filter(outfit => outfit._id !== outfitId));
 }
 
-export function clearDataCache() {
+export function clearDataCache({ broadcast = false } = {}) {
+  generation += 1;
+  cache.ownerId = null;
   cache.inventory = null;
   cache.outfits = null;
   cache.profile = null;
@@ -156,8 +149,17 @@ export function clearDataCache() {
   delete pending.outfits;
   delete pending.profile;
   try {
-    sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem('malabis:data-cache:v1');
+    if (broadcast) localStorage.setItem(AUTH_CHANGE_KEY, `${Date.now()}:${Math.random()}`);
   } catch {
     // Nothing else is needed when storage is unavailable.
   }
 }
+
+window.addEventListener('malabis:unauthenticated', () => clearDataCache());
+window.addEventListener('storage', event => {
+  if (event.key === AUTH_CHANGE_KEY) {
+    clearDataCache();
+    window.dispatchEvent(new Event('malabis:auth-changed'));
+  }
+});
