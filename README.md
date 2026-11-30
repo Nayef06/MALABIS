@@ -41,7 +41,8 @@ malabis/
 |   |   |-- services/       # User data and cache operations
 |   |   |-- strategies/     # Passport local strategy
 |   |   `-- utils/          # Validation, Redis, and Cloudinary helpers
-|   `-- test/               # Node.js backend tests
+|   |-- test/               # API, utility, and client security tests
+|   `-- test-support/       # In-memory API harness and shared fixtures
 |-- compose.yaml            # Local MongoDB and Redis services
 `-- README.md
 ```
@@ -211,9 +212,15 @@ npm run lint      # Run ESLint
 ```bash
 npm run dev            # Start the API with nodemon
 npm start              # Start the API with Node.js
-npm test               # Run backend tests serially
-npm run test:coverage  # Run backend tests with coverage
+npm test               # Run API, utility, and client security tests serially
+npm run test:coverage  # Run the same tests with coverage
 ```
+
+Tests in `server/test/` are grouped by area. Shared fixtures and the in-memory
+API harness live in `server/test-support/`; each API test starts with empty model
+stores and request budgets. MongoDB, Redis, and Cloudinary are not required.
+To run one area from `server/`, use `node --test test/auth.test.mjs` (or another
+`*.test.mjs` file).
 
 ## Deployment
 

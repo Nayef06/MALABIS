@@ -1,0 +1,305 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { useTestApp } from "../test-support/app.mjs";
+import { asId } from "../test-support/fixtures.mjs";
+import { MAX_INVENTORY_ITEMS, MAX_OUTFITS } from "../src/utils/helpers.mjs";
+import { defaultClothingItems as previewClothingItems } from "../../client/src/starterClothing.mjs";
+
+const { clothingItems, outfits, request, createAccount } = useTestApp();
+
+test("concurrent collection writes cannot exceed the final available slot", async () => {
+  const { cookie, user: owner } = await createAccount("quota-account");
+  const itemId = owner.inventory[0];
+  owner.inventory = Array.from({ length: MAX_INVENTORY_ITEMS - 1 }, () => itemId);
+  const itemCount = clothingItems.size;
+  const creates = await Promise.all(Array.from({ length: 2 }, () => request("/api/clothing", {
+    method: "POST", cookie,
+    json: { name: "Last slot", type: "shirt", color: "black", imageLink: "https://example.com/item.png" },
+  })));
+  assert.deepEqual(creates.map((response) => response.status).sort(), [201, 409]);
+  assert.equal(owner.inventory.length, MAX_INVENTORY_ITEMS);
+  assert.equal(clothingItems.size, itemCount + 1);
+  owner.outfits = Array.from({ length: MAX_OUTFITS - 1 }, () => itemId);
+  const outfitCount = outfits.size;
+  const saves = await Promise.all(Array.from({ length: 2 }, () => request("/api/outfits", {
+    method: "POST", cookie, json: { name: "Last outfit", clothingItems: [asId(itemId)] },
+  })));
+  assert.deepEqual(saves.map((response) => response.status).sort(), [201, 409]);
+  assert.equal(owner.outfits.length, MAX_OUTFITS);
+  assert.equal(outfits.size, outfitCount + 1);
+});
+
+test("outfit and generator requests reject nested item ID arrays", async () => {
+  const { cookie } = await createAccount("nested-item-ids");
+  const inventory = await request("/api/clothing/inventory", { cookie });
+  const itemId = inventory.data.items[0]._id;
+
+  for (const nestedIds of [[], [itemId], [itemId, itemId]]) {
+    for (const [path, json, field] of [
+      ["/api/outfits", { name: "Nested IDs", clothingItems: [nestedIds] }, "clothingItems"],
+      ["/api/generator/generate", { selectedTypes: ["shirt"], lockedItems: [nestedIds] }, "lockedItems"],
+    ]) {
+      const response = await request(path, { method: "POST", cookie, json });
+      assert.equal(response.status, 400, `${path} must reject ${JSON.stringify(json)}`);
+      assert.ok(response.data.errors.some((error) => error.path === `${field}[0]`));
+    }
+  }
+});
+
+test("generator requests reject non-string clothing types", async () => {
+  const { cookie } = await createAccount("invalid-selected-types");
+
+  for (const type of [["shirt"], ["shirt", "pants"], [], null, 42, true, {}]) {
+    const response = await request("/api/generator/generate", {
+      method: "POST",
+      cookie,
+      json: { selectedTypes: [type] },
+    });
+    assert.equal(response.status, 400, `Must reject clothing type ${JSON.stringify(type)}`);
+    assert.ok(response.data.errors.some((error) => (
+      error.path === "selectedTypes[0]"
+      && error.msg === "Each selected type must be a string"
+    )));
+  }
+
+  const response = await request("/api/generator/generate", {
+    method: "POST",
+    cookie,
+    json: { selectedTypes: ["shirt", "pants"] },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.success, true);
+  assert.deepEqual(response.data.outfit.map((item) => item.type), ["shirt", "pants"]);
+});
+
+test("new wardrobes contain the shipped starter catalog with uncached private responses", async () => {
+  const { cookie: aliceCookie } = await createAccount("alice");
+  const response = await request("/api/clothing/inventory", { cookie: aliceCookie });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal(response.headers.get("x-cache"), "MISS");
+  assert.equal(response.data.items.length, 14);
+  assert.deepEqual(
+    response.data.items.map(({ name, color, imageLink }) => ({ name, color, image: imageLink })).sort((a, b) => a.name.localeCompare(b.name)),
+    Object.values(previewClothingItems).flat().sort((a, b) => a.name.localeCompare(b.name)),
+  );
+  assert.deepEqual(
+    Object.fromEntries(["shirt", "jacket", "pants", "shoes", "accessory", "hat"].map((type) => [type, response.data.items.filter((item) => item.type === type).length])),
+    { shirt: 3, jacket: 3, pants: 3, shoes: 3, accessory: 2, hat: 0 },
+  );
+  assert.ok(response.data.items.every((item) => item.isFavorited === false));
+});
+
+test("clothing creation and favorites validate input and deletion updates saved outfits", async () => {
+  const { cookie: aliceCookie, user: alice } = await createAccount("alice");
+  let response = await request("/api/clothing", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: {
+      type: "shirt",
+      color: "black",
+      name: "Bad URL",
+      imageLink: "not-a-url",
+    },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request("/api/clothing", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: {
+      type: "shirt",
+      color: "black",
+      name: "  Clean tee  ",
+      imageLink: "https://example.com/tee.png",
+    },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(response.data.item.name, "Clean tee");
+  const newItemId = response.data.item._id;
+
+  response = await request("/api/clothing/not-an-id/favorite", {
+    method: "PATCH",
+    cookie: aliceCookie,
+    json: { isFavorited: true },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request(`/api/clothing/${newItemId}/favorite`, {
+    method: "PATCH",
+    cookie: aliceCookie,
+    json: { isFavorited: "true" },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request(`/api/clothing/${newItemId}/favorite`, {
+    method: "PATCH",
+    cookie: aliceCookie,
+    json: { isFavorited: true },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.item.isFavorited, true);
+  const { cookie: bobCookie } = await createAccount("bob");
+  response = await request(`/api/clothing/${newItemId}/favorite`, {
+    method: "PATCH", cookie: bobCookie, json: { isFavorited: true },
+  });
+  assert.equal(response.status, 403);
+
+  const outfit = await request("/api/outfits", {
+    method: "POST", cookie: aliceCookie,
+    json: { name: "Everyday", clothingItems: [newItemId, asId(alice.inventory[0])] },
+  });
+  assert.equal(outfit.status, 201);
+
+  response = await request(`/api/clothing/${newItemId}`, { method: "DELETE", cookie: bobCookie });
+  assert.equal(response.status, 403);
+  response = await request(`/api/clothing/${newItemId}`, { method: "DELETE", cookie: aliceCookie });
+  assert.equal(response.status, 204);
+  assert.equal(clothingItems.has(newItemId), false);
+  response = await request("/api/outfits", { cookie: aliceCookie });
+  assert.equal(response.data.outfits[0].clothingItems.length, 1);
+});
+
+test("outfits validate item ownership and allow only their owner to favorite, rename, or delete them", async () => {
+  const { cookie: aliceCookie, user: alice } = await createAccount("alice");
+  const { cookie: bobCookie, user: bob } = await createAccount("bob");
+  const newItemId = asId(alice.inventory[0]);
+  const firstDefaultItemId = asId(alice.inventory[1]);
+  const bobItemId = asId(bob.inventory[0]);
+  let response = await request("/api/outfits", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { name: "Duplicate", clothingItems: [newItemId, newItemId] },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request("/api/outfits", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { name: "Mixed-case duplicate", clothingItems: [newItemId, newItemId.toUpperCase()] },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request("/api/outfits", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { name: "Uppercase ID", clothingItems: [newItemId.toUpperCase()] },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(response.data.outfit.clothingItems[0], newItemId);
+  response = await request(`/api/outfits/${response.data.outfit._id}`, {
+    method: "DELETE",
+    cookie: aliceCookie,
+  });
+  assert.equal(response.status, 204);
+
+  response = await request("/api/outfits", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { name: "Not mine", clothingItems: [bobItemId] },
+  });
+  assert.equal(response.status, 403);
+
+  response = await request("/api/outfits", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { name: "  Everyday  ", clothingItems: [newItemId, firstDefaultItemId] },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(response.data.outfit.name, "Everyday");
+  const outfitId = response.data.outfit._id;
+
+  response = await request("/api/outfits", { cookie: aliceCookie });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.outfits.length, 1);
+  assert.equal(response.data.outfits[0].clothingItems.length, 2);
+
+  response = await request(`/api/outfits/${outfitId}/favorite`, {
+    method: "PATCH",
+    cookie: bobCookie,
+    json: { isFavorited: true },
+  });
+  assert.equal(response.status, 403);
+
+  response = await request(`/api/outfits/${outfitId}/favorite`, {
+    method: "PATCH",
+    cookie: aliceCookie,
+    json: { isFavorited: true },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.outfit.isFavorited, true);
+
+  response = await request(`/api/outfits/${outfitId}/name`, {
+    method: "PATCH",
+    json: { name: "Unauthorized" },
+  });
+  assert.equal(response.status, 401);
+
+  response = await request(`/api/outfits/${outfitId}/name`, {
+    method: "PATCH",
+    cookie: bobCookie,
+    json: { name: "Not my outfit" },
+  });
+  assert.equal(response.status, 403);
+
+  response = await request("/api/outfits/invalid-id/name", {
+    method: "PATCH",
+    cookie: aliceCookie,
+    json: { name: "Invalid ID" },
+  });
+  assert.equal(response.status, 400);
+
+  for (const json of [{}, { name: "   " }, { name: "x".repeat(101) }, { name: 123 }, { name: ["Invalid"] }]) {
+    response = await request(`/api/outfits/${outfitId}/name`, {
+      method: "PATCH",
+      cookie: aliceCookie,
+      json,
+    });
+    assert.equal(response.status, 400);
+  }
+
+  response = await request(`/api/outfits/${outfitId}/name`, {
+    method: "PATCH",
+    cookie: aliceCookie,
+    json: { name: "  Weekend fit  ", clothingItems: [], isFavorited: false },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.outfit.name, "Weekend fit");
+  assert.equal(response.data.outfit.isFavorited, true);
+  assert.equal(response.data.outfit.clothingItems.length, 2);
+
+  response = await request("/api/outfits", { cookie: aliceCookie });
+  assert.equal(response.data.outfits[0].name, "Weekend fit");
+  response = await request(`/api/outfits/${outfitId}`, { method: "DELETE", cookie: bobCookie });
+  assert.equal(response.status, 403);
+  response = await request(`/api/outfits/${outfitId}`, { method: "DELETE", cookie: aliceCookie });
+  assert.equal(response.status, 204);
+  assert.equal(outfits.has(outfitId), false);
+});
+
+test("generator requests validate type selections and accessory counts and honor item locks", async () => {
+  const { cookie: aliceCookie, user: alice } = await createAccount("alice");
+  const newItemId = asId(alice.inventory[0]);
+  let response = await request("/api/generator/generate", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { selectedTypes: "shirt" },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request("/api/generator/generate", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { selectedTypes: ["shirt"], accessoryCount: 6 },
+  });
+  assert.equal(response.status, 400);
+
+  response = await request("/api/generator/generate", {
+    method: "POST",
+    cookie: aliceCookie,
+    json: { selectedTypes: ["shirt"], lockedItems: [newItemId], accessoryCount: 0 },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.success, true);
+  assert.equal(response.data.outfit[0]._id, newItemId);
+});

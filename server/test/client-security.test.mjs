@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { deferred } from "../test-support/fixtures.mjs";
 
 const apiSource = (await readFile(new URL("../../client/src/api.js", import.meta.url), "utf8"))
   .replaceAll("import.meta.env.DEV", "true")
@@ -12,13 +13,7 @@ const cacheSource = (await readFile(new URL("../../client/src/dataCache.js", imp
   .replaceAll("export function", "function");
 
 function response(data, status = 200) {
-  return { ok: status >= 200 && status < 300, status, json: async () => data };
-}
-
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
 function browser(fetch, { legacy = false } = {}) {
@@ -34,24 +29,31 @@ function browser(fetch, { legacy = false } = {}) {
     fetch, window, Headers, Event, console,
     sessionStorage: storage(session), localStorage: storage(local),
   });
-  vm.runInContext(`${apiSource}\n${cacheSource}`, context);
-  return { context, session, local, window, run: (source) => vm.runInContext(source, context) };
+  const api = vm.runInContext(`${apiSource}\n${cacheSource}\n({
+    apiFetch, logoutSession, getInventory, clearDataCache,
+  })`, context);
+  return { ...api, session, local, window };
 }
 
 test("all browser writes include the CSRF request header without breaking multipart bodies", async () => {
   const calls = [];
   const app = browser(async (url, init) => { calls.push({ url, init }); return response({}); });
-  await app.run("apiFetch('/api/clothing', { method: 'POST', body: 'multipart-placeholder' })");
-  assert.equal(calls[0].init.headers.get("x-malabis-request"), "1");
-  assert.equal(calls[0].init.headers.get("content-type"), null);
-  assert.equal(calls[0].init.body, "multipart-placeholder");
-  assert.equal(calls[0].init.credentials, "include");
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    const body = new FormData();
+    body.append("name", "Test item");
+    await app.apiFetch("/api/clothing", { method, body });
+    const { init } = calls.at(-1);
+    assert.equal(init.headers.get("x-malabis-request"), "1", method);
+    assert.equal(init.headers.get("content-type"), null, method);
+    assert.equal(init.body, body, method);
+    assert.equal(init.credentials, "include", method);
+  }
 });
 
 test("private persisted cache is removed and never returned before session verification", async () => {
   const calls = [];
   const app = browser(async (url) => { calls.push(url); return response({}, 401); }, { legacy: true });
-  await assert.rejects(app.run("getInventory()"));
+  await assert.rejects(app.getInventory());
   assert.deepEqual(calls, ["/api/auth/status"]);
   assert.equal(app.session.size, 0);
 });
@@ -70,21 +72,21 @@ test("late account responses cannot refill a cleared cache or delete a newer pen
     startedB.resolve();
     return newResponse.promise;
   });
-  const first = app.run("getInventory()");
+  const first = app.getInventory();
   const rejected = assert.rejects(first, /Session changed/);
   await startedA.promise;
-  app.run("clearDataCache()");
+  app.clearDataCache();
   account = "account-b";
-  const second = app.run("getInventory()");
+  const second = app.getInventory();
   await startedB.promise;
   oldResponse.resolve(response({ items: [{ _id: "private-a" }] }));
   await rejected;
-  const third = app.run("getInventory()");
+  const third = app.getInventory();
   newResponse.resolve(response({ items: [{ _id: "private-b" }] }));
   assert.equal((await second)[0]._id, "private-b");
   assert.equal((await third)[0]._id, "private-b");
   assert.equal(reads, 2);
-  assert.equal((await app.run("getInventory()"))[0]._id, "private-b");
+  assert.equal((await app.getInventory())[0]._id, "private-b");
   assert.equal(app.session.size, 0);
 });
 
@@ -97,14 +99,14 @@ test("a changed server identity and later session expiry invalidate private memo
     reads += 1;
     return response({ items: [{ _id: account }] });
   });
-  assert.equal((await app.run("getInventory()"))[0]._id, "account-a");
+  assert.equal((await app.getInventory())[0]._id, "account-a");
   account = "account-b";
-  assert.equal((await app.run("getInventory()"))[0]._id, "account-b");
+  assert.equal((await app.getInventory())[0]._id, "account-b");
   assert.equal(reads, 2);
   expired = true;
-  await assert.rejects(app.run("getInventory()"));
+  await assert.rejects(app.getInventory());
   expired = false;
-  assert.equal((await app.run("getInventory()"))[0]._id, "account-b");
+  assert.equal((await app.getInventory())[0]._id, "account-b");
   assert.equal(reads, 3);
 });
 
@@ -115,30 +117,30 @@ test("authentication changes notify other tabs without persisting private record
     reads += 1;
     return response({ items: [{ _id: "private-a" }] });
   });
-  await app.run("getInventory()");
-  app.run("clearDataCache({ broadcast: true })");
+  await app.getInventory();
+  app.clearDataCache({ broadcast: true });
   assert.equal(app.local.size, 1);
   assert.ok(![...app.local.values()].some((value) => value.includes("private-a")));
-  await app.run("getInventory()");
+  await app.getInventory();
   let notified = false;
   app.window.addEventListener("malabis:auth-changed", () => { notified = true; });
   const event = new Event("storage");
   Object.defineProperty(event, "key", { value: "malabis:auth-change" });
   app.window.dispatchEvent(event);
   assert.equal(notified, true);
-  await app.run("getInventory()");
+  await app.getInventory();
   assert.equal(reads, 3);
 });
 
 test("logout only completes after success or confirmed session expiry", async () => {
   for (const status of [200, 401]) {
     const app = browser(async () => response({}, status));
-    await app.run("logoutSession()");
+    await app.logoutSession();
   }
   for (const status of [403, 500, 503]) {
     const app = browser(async () => response({}, status));
-    await assert.rejects(app.run("logoutSession()"), /Logout did not complete/);
+    await assert.rejects(app.logoutSession(), /Logout did not complete/);
   }
   const offline = browser(async () => { throw new Error("offline"); });
-  await assert.rejects(offline.run("logoutSession()"), /offline/);
+  await assert.rejects(offline.logoutSession(), /offline/);
 });
