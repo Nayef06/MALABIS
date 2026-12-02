@@ -13,7 +13,8 @@ function cacheTtlSeconds() {
 }
 
 export async function initializeRedis() {
-  if (!process.env.REDIS_URL) {
+  const url = process.env.REDIS_URL;
+  if (!url) {
     console.log("Redis caching disabled (REDIS_URL is not set)");
     return null;
   }
@@ -21,22 +22,23 @@ export async function initializeRedis() {
   if (client?.isReady) return client;
   if (connectPromise) return connectPromise;
 
-  client = createClient({
-    url: process.env.REDIS_URL,
-    socket: {
-      connectTimeout: 5000,
-      reconnectStrategy: (retries) => (
-        retries > 3 ? false : Math.min(retries * 100, 1000)
-      ),
-    },
-  });
+  connectPromise = Promise.resolve()
+    .then(async () => {
+      client = createClient({
+        url,
+        socket: {
+          connectTimeout: 5000,
+          reconnectStrategy: (retries) => (
+            retries > 3 ? false : Math.min(retries * 100, 1000)
+          ),
+        },
+      });
 
-  client.on("error", (error) => {
-    console.error("Redis error:", error.message);
-  });
+      client.on("error", (error) => {
+        console.error("Redis error:", error.message);
+      });
 
-  connectPromise = client.connect()
-    .then(() => {
+      await client.connect();
       console.log("Connected to Redis");
       return client;
     })

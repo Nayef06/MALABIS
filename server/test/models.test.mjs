@@ -74,3 +74,11 @@ test("utility fallbacks work without optional external services", async (t) => {
   await redis.setCachedJson("ignored", { value: true });
   await redis.deleteCachedKeys("ignored");
 });
+
+test("Redis initialization falls back when its URL is invalid", async (t) => {
+  setEnvironment(t, { REDIS_URL: "not-a-url" });
+  t.mock.method(console, "error", () => {});
+
+  assert.equal(await redis.initializeRedis(), null);
+  assert.equal(redis.redisStatus(), "disconnected");
+});
