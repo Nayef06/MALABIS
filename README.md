@@ -171,6 +171,7 @@ All wardrobe, outfit, generator, and profile endpoints require an authenticated 
 - `GET /api/clothing/inventory`
 - `POST /api/clothing`
 - `POST /api/clothing/upload`
+- `PATCH /api/clothing/:id/name` accepts a JSON `name` field and returns the updated item.
 - `PATCH /api/clothing/:id/favorite`
 - `DELETE /api/clothing/:id`
 

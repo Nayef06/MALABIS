@@ -4,8 +4,8 @@ import { Outfit } from "../models/outfit.mjs";
 import { User } from "../models/user.mjs";
 import {
   favoriteValidationSchema,
-  outfitNameValidationSchema,
   outfitValidationSchema,
+  renameValidationSchema,
   resourceIdValidationSchema,
 } from "../utils/validationSchemas.mjs";
 import {
@@ -94,7 +94,7 @@ router.post(
 router.patch(
   "/api/outfits/:id/name",
   requireAuthentication,
-  checkSchema(outfitNameValidationSchema),
+  checkSchema(renameValidationSchema),
   validateRequest,
   asyncHandler(async (req, res) => {
     const { id } = req.params;

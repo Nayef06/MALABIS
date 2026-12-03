@@ -4,6 +4,7 @@ import { Outfit } from "../models/outfit.mjs";
 import {
   clothingItemValidationSchema,
   favoriteValidationSchema,
+  renameValidationSchema,
   resourceIdValidationSchema,
 } from "../utils/validationSchemas.mjs";
 import { checkSchema } from "express-validator";
@@ -206,6 +207,27 @@ router.delete(
     ]);
     await invalidateUserData(req.user._id);
     return res.sendStatus(204);
+  }),
+);
+
+router.patch(
+  "/api/clothing/:id/name",
+  requireAuthentication,
+  checkSchema(renameValidationSchema),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const ownsItem = await User.exists({ _id: req.user._id, inventory: id });
+    if (!ownsItem) {
+      return res.status(403).json({ error: "Not authorized to rename this item." });
+    }
+
+    const item = await ClothingItem.findById(id);
+    if (!item) return res.status(404).json({ error: "Clothing item not found." });
+    item.name = req.body.name;
+    await item.save();
+    await invalidateUserData(req.user._id);
+    return res.json({ item });
   }),
 );
 

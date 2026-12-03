@@ -172,7 +172,7 @@ export const outfitValidationSchema = {
   },
 };
 
-export const outfitNameValidationSchema = {
+export const renameValidationSchema = {
   id: itemIdValidation,
   name: {
     ...outfitValidationSchema.name,

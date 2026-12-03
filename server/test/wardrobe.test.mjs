@@ -160,6 +160,34 @@ test("clothing creation and favorites validate input and deletion updates saved 
   assert.equal(response.data.outfits[0].clothingItems.length, 1);
 });
 
+test("owners can rename clothing in their inventory and saved outfits", async () => {
+  const { cookie, user } = await createAccount("owner");
+  const { cookie: otherCookie } = await createAccount("other");
+  const itemId = asId(user.inventory[0]);
+  const path = `/api/clothing/${itemId}/name`;
+  const outfit = await request("/api/outfits", {
+    method: "POST", cookie, json: { name: "Everyday", clothingItems: [itemId] },
+  });
+  assert.equal(outfit.status, 201);
+
+  const rename = (session, json) => request(path, { method: "PATCH", cookie: session, json });
+  assert.equal((await rename(undefined, { name: "Another name" })).status, 401);
+  assert.equal((await rename(otherCookie, { name: "Another name" })).status, 403);
+  for (const name of [undefined, "   ", "x".repeat(101), 123, ["Tee"]]) {
+    assert.equal((await rename(cookie, { name })).status, 400);
+  }
+
+  const renamed = await rename(cookie, { name: "  Weekend tee  ", isFavorited: true });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.item.name, "Weekend tee");
+  assert.equal(renamed.data.item.isFavorited, false);
+
+  const inventory = await request("/api/clothing/inventory", { cookie });
+  assert.equal(inventory.data.items.find((item) => item._id === itemId).name, "Weekend tee");
+  const saved = await request("/api/outfits", { cookie });
+  assert.equal(saved.data.outfits[0].clothingItems[0].name, "Weekend tee");
+});
+
 test("outfits validate item ownership and allow only their owner to favorite, rename, or delete them", async () => {
   const { cookie: aliceCookie, user: alice } = await createAccount("alice");
   const { cookie: bobCookie, user: bob } = await createAccount("bob");
