@@ -72,6 +72,27 @@ test("generator requests reject non-string clothing types", async () => {
   assert.deepEqual(response.data.outfit.map((item) => item.type), ["shirt", "pants"]);
 });
 
+test("generator requests reject non-scalar accessory counts", async () => {
+  const { cookie } = await createAccount("invalid-accessory-counts");
+
+  for (const accessoryCount of [[], [1], [1, 2], [[1]], null, true, {}]) {
+    const response = await request("/api/generator/generate", {
+      method: "POST", cookie, json: { selectedTypes: [], accessoryCount },
+    });
+    assert.equal(response.status, 400, `Must reject accessory count ${JSON.stringify(accessoryCount)}`);
+    assert.ok(response.data.errors.some((error) => error.path === "accessoryCount"));
+  }
+
+  for (const [accessoryCount, expectedCount] of [[0, 0], [1, 1], [5, 2], ["2", 2]]) {
+    const response = await request("/api/generator/generate", {
+      method: "POST", cookie, json: { selectedTypes: [], accessoryCount },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.outfit.length, expectedCount);
+    assert.ok(response.data.outfit.every((item) => item.type === "accessory"));
+  }
+});
+
 test("new wardrobes contain the shipped starter catalog with uncached private responses", async () => {
   const { cookie: aliceCookie } = await createAccount("alice");
   const response = await request("/api/clothing/inventory", { cookie: aliceCookie });

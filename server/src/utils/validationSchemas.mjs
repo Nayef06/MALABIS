@@ -207,6 +207,11 @@ export const generatorValidationSchema = {
   accessoryCount: {
     in: ["body"],
     optional: true,
+    custom: {
+      options: (value) => typeof value === "number" || typeof value === "string",
+      bail: true,
+      errorMessage: "accessoryCount must be an integer from 0 to 5",
+    },
     isInt: {
       options: { min: 0, max: 5 },
       errorMessage: "accessoryCount must be an integer from 0 to 5",
