@@ -62,6 +62,9 @@ export function generateOutfit(
       accessoryCount - lockedAccessories.length,
       availableAccessories.length,
     );
+    if (lockedAccessories.length + remaining < accessoryCount) {
+      missingTypes.push("accessory");
+    }
 
     for (let i = 0; i < remaining; i += 1) {
       const randomIndex = Math.floor(random() * availableAccessories.length);

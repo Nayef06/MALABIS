@@ -5,10 +5,11 @@ MALABIS is a full-stack wardrobe organizer and outfit builder. Users can upload 
 ## Features
 
 - Session-based signup, login, logout, and profile management
-- Wardrobe organization by clothing type and color
+- Closet grouped by clothing type, with a color label for each piece
 - Image uploads through Cloudinary, with optional background removal
 - Favorite clothing and outfit filters
-- Automatically arranged outfit previews shared by the creators and saved outfits
+- Manual outfit builder with automatically arranged previews
+- Saved outfit renaming and PNG export
 - Outfit generation by selected clothing types, locked items, and accessory count
 - Responsive React interface for desktop and mobile
 - Optional Redis caching for wardrobe and outfit reads
@@ -34,7 +35,7 @@ malabis/
 |       |-- dataCache.js    # In-browser data cache
 |       `-- App.jsx         # Client routes
 |-- server/                 # Express API
-|   |-- api/                # Vercel serverless entry points
+|   |-- api/                # Vercel handler and Express route registration
 |   |-- src/
 |   |   |-- models/         # Mongoose models
 |   |   |-- routes/         # API endpoints
@@ -114,7 +115,7 @@ Server settings:
 
 The server loads `server/.env.local` first and then fills missing values from `server/.env`. Both files are ignored by Git.
 
-For local development, leave `VITE_API_BASE_URL` empty; Vite proxies `/api` requests to `http://localhost:3000`. In a production client build, set it to the public API origin when the API is hosted separately.
+During development, the client sends requests to `/api` and Vite proxies them to `http://localhost:3000`. If you change the server's local `PORT`, update the proxy target in `client/vite.config.js` too. Production builds use `VITE_API_BASE_URL` when the API is hosted on a separate origin.
 
 New accounts start with the 14 pieces in `client/public/images/default-clothing/`. The landing page uses the same pieces for its interactive preview. The client (`client/src/starterClothing.mjs`) and server (`server/src/utils/defaultClothing.mjs`) keep separate catalogs for independent deployment; backend tests verify they match the shipped assets. Starter image paths resolve on the client origin, so they also work with a separately hosted API.
 
@@ -147,6 +148,8 @@ The health endpoint returns MongoDB connectivity and Redis status. It responds w
 - `/` - Landing page
 - `/login` - Login
 - `/signup` - Account creation
+- `/terms`, `/privacy`, and `/cookies` - Public policy pages (`/cookie-policy` redirects to `/cookies`)
+- `/cookie-settings` - Cookie preferences
 - `/dashboard` - Wardrobe overview
 - `/clothes` - Clothing management
 - `/outfits` - Saved outfits and manual outfit builder
@@ -155,7 +158,7 @@ The health endpoint returns MongoDB connectivity and Redis status. It responds w
 
 ## API overview
 
-All wardrobe, outfit, generator, and profile endpoints require an authenticated session.
+`GET /api/health`, signup, and login are public. All other endpoints below require a session cookie. Send `X-Malabis-Request: 1` on every write, including login and signup.
 
 ### Authentication
 
@@ -164,11 +167,12 @@ All wardrobe, outfit, generator, and profile endpoints require an authenticated 
 - `POST /api/auth/logout`
 - `GET /api/auth/status`
 - `POST /api/auth/update-profile`
+- `DELETE /api/auth/account` requires the `currentPassword` field in the JSON body and returns `204` on success.
 
 ### Clothing
 
-- `GET /api/clothing`
-- `GET /api/clothing/inventory`
+- `GET /api/clothing` returns the user's pieces in the `inventory` array.
+- `GET /api/clothing/inventory` returns the same pieces in the `items` array.
 - `POST /api/clothing`
 - `POST /api/clothing/upload`
 - `PATCH /api/clothing/:id/name` accepts a JSON `name` field and returns the updated item.
@@ -183,8 +187,8 @@ Cloudinary then trims fully transparent borders, centers the remaining image on 
 
 ### Outfits
 
-- `GET /api/outfits`
-- `POST /api/outfits`
+- `GET /api/outfits` returns the user's saved outfits with their clothing items populated.
+- `POST /api/outfits` takes a `name` and a `clothingItems` array of 1–20 distinct IDs from the user's inventory.
 - `PATCH /api/outfits/:id/name`
 - `PATCH /api/outfits/:id/favorite`
 - `DELETE /api/outfits/:id`
@@ -193,7 +197,9 @@ Cloudinary then trims fully transparent borders, centers the remaining image on 
 
 - `POST /api/generator/generate`
 
-The generator accepts selected clothing types, optional locked inventory item IDs, and an accessory count from 0 through 5.
+Send a JSON object with a `selectedTypes` array containing up to five entries from `hat`, `jacket`, `shirt`, `pants`, and `shoes`. Use an empty array for accessories alone. The optional `lockedItems` array takes up to 20 inventory item IDs. Set `accessoryCount` to request 0–5 accessories (default 0).
+
+The response contains `outfit`, `missingTypes`, and `success`. The generator picks one available piece per selected type and honors matching locks first. If a selected type is unavailable, it appears in `missingTypes`. For example, if you request three accessories and own two, the outfit includes both and `missingTypes` includes `"accessory"`. A partial outfit has `success: true`. An empty outfit has `success: false`.
 
 ## Scripts
 
@@ -227,14 +233,14 @@ To run one area from `server/`, use `node --test test/auth.test.mjs` (or another
 
 The repository includes separate Vercel configurations in `client/vercel.json` and `server/vercel.json`.
 
-1. Create a Vercel project with `client` as its root directory. Configure `VITE_API_BASE_URL` if the API is on another origin.
-2. Create a second Vercel project with `server` as its root directory.
-3. Add the server environment variables in Vercel. Production requires `MONGODB_URI` and `SESSION_SECRET`; image uploads also require the three Cloudinary variables.
-4. If the deployed client origin is not one of the server's built-in allowed origins, add it to `CLIENT_ORIGINS`.
+1. Create a Vercel project with `client` as its root directory and a second project with `server` as its root.
+2. Use HTTPS addresses on the same site, such as `https://malabis.io` and `https://api.malabis.io`, so the browser sends the API's `Secure`, `SameSite=Lax` session cookie.
+3. Set `VITE_API_BASE_URL` to the public API origin for the client build. If that origin differs from `https://api.malabis.io`, also update `connect-src` in `client/vercel.json`.
+4. On the server, set `MONGODB_URI` and `SESSION_SECRET`. For image uploads, set the three Cloudinary variables. Add any custom client origin to `CLIENT_ORIGINS`.
 
 ## Security controls
 
-Sessions expire 30 days after sign-in, including during continued use. Password changes require `currentPassword` together with the new `password`, revoke older sessions, and issue a new session to the current browser. `DELETE /api/auth/account` also requires a JSON body containing `currentPassword`. Display-name changes do not require the current password.
+Sessions expire 30 days after sign-in, including during continued use. Password changes require `currentPassword` together with the new `password`, revoke older sessions, and issue a new session to the current browser. Display-name changes require only the new `displayName`.
 
 All state-changing API requests require `X-Malabis-Request: 1`. The shared client API helper sends this header for JSON and multipart requests. Browser origins must also match the CORS allowlist; localhost is allowed by default only outside production. Custom API clients must send the header too.
 
@@ -252,6 +258,4 @@ Accounts can hold up to 500 clothing records, 250 outfits, and 1,000 tracked upl
 
 Private browser caches stay in memory and require server identity verification before reuse. Legacy private session-storage entries are removed. A local-storage notification containing no account records coordinates sign-in changes between tabs. Failed logout requests show an error so users can retry.
 
-Vercel frontend response headers enforce CSP, framing restrictions, MIME sniffing protection, and a referrer policy; the API sets its own response headers. If the production API origin changes from `https://api.malabis.io`, update `connect-src` in `client/vercel.json` along with `VITE_API_BASE_URL`. Docker database ports bind to loopback for local development.
-
-For this security update, deploy the client first and then the API. Existing sessions use an older format and will require sign-in again after the API deploys. Users with an older client tab must refresh to receive the required write header. No package installation or data migration is required for this update; MongoDB initializes the counter collection and index on server startup. The implementation and validation status are recorded in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+Vercel frontend response headers enforce CSP, framing restrictions, MIME sniffing protection, and a referrer policy. The API sets its own response headers. Docker database ports bind to loopback for local development.

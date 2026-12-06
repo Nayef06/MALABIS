@@ -66,10 +66,11 @@ test("generation fills the requested accessory count without duplicates", () => 
 
   for (let count = 0; count <= 5; count += 1) {
     for (const lockedItems of [[], ["accessory-5"], inventory.map(asId)]) {
-      const { outfit } = generateOutfit(inventory, {
+      const { outfit, missingTypes } = generateOutfit(inventory, {
         selectedTypes: [], lockedItems, accessoryCount: count,
       }, () => 0);
       assert.equal(outfit.length, count);
+      assert.deepEqual(missingTypes, []);
       assert.equal(new Set(outfit.map(asId)).size, count);
       if (count > 0 && lockedItems.length === 1) {
         assert.ok(outfit.some((item) => item._id === "accessory-5"));
@@ -77,9 +78,16 @@ test("generation fills the requested accessory count without duplicates", () => 
     }
   }
 
-  const { outfit } = generateOutfit(inventory.slice(0, 2), {
-    selectedTypes: [], accessoryCount: 5,
+  const { outfit, missingTypes, success } = generateOutfit(inventory.slice(0, 2), {
+    selectedTypes: [], lockedItems: ["accessory-0"], accessoryCount: 5,
   });
   assert.equal(outfit.length, 2);
+  assert.deepEqual(missingTypes, ["accessory"]);
+  assert.equal(success, true);
+  assert.deepEqual(generateOutfit([], { selectedTypes: ["hat"], accessoryCount: 1 }), {
+    outfit: [],
+    missingTypes: ["hat", "accessory"],
+    success: false,
+  });
   assert.deepEqual(inventory, originalInventory);
 });
