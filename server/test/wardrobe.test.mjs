@@ -181,6 +181,30 @@ test("clothing creation and favorites validate input and deletion updates saved 
   assert.equal(response.data.outfits[0].clothingItems.length, 1);
 });
 
+test("updates return JSON errors for missing clothing and outfit records", async () => {
+  const { cookie, user } = await createAccount("missing-records");
+  const itemId = asId(user.inventory[0]);
+  const saved = await request("/api/outfits", {
+    method: "POST", cookie, json: { name: "Everyday", clothingItems: [itemId] },
+  });
+  assert.equal(saved.status, 201);
+  const outfitId = saved.data.outfit._id;
+
+  // The user's wardrobe still references both missing records.
+  clothingItems.delete(itemId);
+  outfits.delete(outfitId);
+  for (const [resource, message] of [
+    [`/api/clothing/${itemId}`, "Clothing item not found."],
+    [`/api/outfits/${outfitId}`, "Outfit not found."],
+  ]) {
+    for (const [field, json] of [["name", { name: "Weekend" }], ["favorite", { isFavorited: true }]]) {
+      const response = await request(`${resource}/${field}`, { method: "PATCH", cookie, json });
+      assert.equal(response.status, 404);
+      assert.deepEqual(response.data, { error: message });
+    }
+  }
+});
+
 test("owners can rename clothing in their inventory and saved outfits", async () => {
   const { cookie, user } = await createAccount("owner");
   const { cookie: otherCookie } = await createAccount("other");

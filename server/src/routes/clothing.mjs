@@ -244,7 +244,7 @@ router.patch(
     }
 
     const item = await ClothingItem.findById(itemId);
-    if (!item) return res.sendStatus(404);
+    if (!item) return res.status(404).json({ error: "Clothing item not found." });
     item.isFavorited = req.body.isFavorited;
     await item.save();
     await invalidateUserData(req.user._id);

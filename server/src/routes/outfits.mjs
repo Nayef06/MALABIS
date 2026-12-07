@@ -103,7 +103,7 @@ router.patch(
       return res.status(403).json({ error: "Not authorized to update this outfit." });
     }
     const outfit = await Outfit.findById(id);
-    if (!outfit) return res.sendStatus(404);
+    if (!outfit) return res.status(404).json({ error: "Outfit not found." });
     outfit.name = req.body.name;
     await outfit.save();
     await invalidateOutfits(req.user._id);
@@ -123,7 +123,7 @@ router.patch(
       return res.status(403).json({ error: "Not authorized to update this outfit." });
     }
     const outfit = await Outfit.findById(id);
-    if (!outfit) return res.sendStatus(404);
+    if (!outfit) return res.status(404).json({ error: "Outfit not found." });
     outfit.isFavorited = req.body.isFavorited;
     await outfit.save();
     await invalidateOutfits(req.user._id);
