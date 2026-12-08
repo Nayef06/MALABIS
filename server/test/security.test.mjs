@@ -99,6 +99,7 @@ test("API errors and CORS responses use the expected public headers and messages
   assert.equal(allowed.status, 404);
   assert.deepEqual(allowed.data, { error: "Route not found." });
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://www.malabis.io");
+  assert.equal(allowed.headers.get("access-control-expose-headers"), "Retry-After,X-Cache");
   assert.equal(allowed.headers.get("x-powered-by"), null);
 
   const denied = await request("/api/not-a-route", { headers: { origin: "https://malicious.example" } });

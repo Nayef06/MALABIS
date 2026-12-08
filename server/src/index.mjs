@@ -91,6 +91,7 @@ app.use(cors({
   },
   credentials: true,
   allowedHeaders: ["Content-Type", "X-Malabis-Request"],
+  exposedHeaders: ["Retry-After", "X-Cache"],
 }));
 app.use((req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
