@@ -53,10 +53,14 @@ test("shared authentication budgets throttle attempts and recover after expiry",
 });
 
 test("independent rate limit middleware share atomic budgets and fail closed", async (t) => {
+  let retryAfter;
   function run(middleware) {
     return new Promise((resolve, reject) => {
       const response = {
-        set() { return this; },
+        set(name, value) {
+          if (name === "Retry-After") retryAfter = value;
+          return this;
+        },
         status(value) { this.statusCode = value; return this; },
         json() { resolve(this.statusCode); },
       };
@@ -68,9 +72,11 @@ test("independent rate limit middleware share atomic budgets and fail closed", a
   const statuses = await Promise.all(Array.from({ length: 10 }, (_, i) => run(i % 2 ? firstInstance : secondInstance)));
   assert.equal(statuses.filter((status) => status === 200).length, 2);
   assert.equal(statuses.filter((status) => status === 429).length, 8);
+  retryAfter = undefined;
   t.mock.method(RequestBudget, "findOneAndUpdate", async () => { throw new Error("unavailable"); });
   t.mock.method(console, "error", () => {});
   assert.equal(await run(firstInstance), 503);
+  assert.equal(retryAfter, "5");
 });
 
 test("multipart and generator workloads reject excessive fields and array sizes", async () => {

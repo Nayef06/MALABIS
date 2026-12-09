@@ -68,6 +68,7 @@ export function rateLimit(name, limit, windowMs, identify = (req) => req.ip) {
       if (!budget) throw new Error("Missing security budget");
     } catch (error) {
       console.error("Security limit storage unavailable:", error.name);
+      res.set("Retry-After", "5");
       return res.status(503).json({ error: "Please try again shortly." });
     }
     res.set("Cache-Control", "private, no-store");
