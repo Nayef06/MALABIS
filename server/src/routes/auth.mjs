@@ -30,7 +30,7 @@ router.post(
   rateLimit("login-account", 10, 15 * 60 * 1000, (req) => [req.ip, typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 64) : ""]),
   checkSchema(loginValidationSchema),
   validateRequest,
-  passport.authenticate("local"),
+  passport.authenticate("local", { failWithError: true }),
   (_req, res) => res.sendStatus(200),
 );
 

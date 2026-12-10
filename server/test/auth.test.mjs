@@ -213,8 +213,13 @@ test("signup and login normalize account names and reject invalid credentials or
   assert.equal(response.status, 409);
   assert.deepEqual(response.data, { error: "User already exists." });
 
-  response = await logIn("alice", "wrong-password");
-  assert.equal(response.status, 401);
+  for (const username of ["alice", "unknown-account"]) {
+    response = await logIn(username, "wrong-password");
+    assert.equal(response.status, 401);
+    assert.match(response.headers.get("content-type"), /application\/json/);
+    assert.deepEqual(response.data, { error: "Unauthorized" });
+    assert.equal(response.cookie, undefined);
+  }
 
   const login = await logIn(" ALICE ");
   assert.equal(login.status, 200);
