@@ -26,6 +26,8 @@ export async function initializeRedis() {
     .then(async () => {
       client = createClient({
         url,
+        // Let cache helpers fall back immediately if Redis disconnects.
+        disableOfflineQueue: true,
         socket: {
           connectTimeout: 5000,
           reconnectStrategy: (retries) => (
