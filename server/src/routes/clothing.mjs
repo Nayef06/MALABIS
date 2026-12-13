@@ -71,6 +71,8 @@ async function uploadTrackedImage(req, res) {
         error.status = 401;
         throw error;
       }
+      // Tracking the image also released its reservation.
+      req.uploadReservation = null;
     } catch (error) {
       await deleteCloudinaryImages([result.publicId]).catch((cleanupError) => {
         console.error("Could not clean up untracked image:", cleanupError);

@@ -13,6 +13,7 @@ const { users, clothingItems, request, createAccount } = useTestApp();
 test("upload reservations enforce concurrency limits and release expired slots", async (t) => {
   setEnvironment(t, CLOUDINARY_ENV);
   const { cookie, user: owner } = await createAccount("upload-quota-account");
+  const userUpdates = t.mock.method(User, "findByIdAndUpdate");
   owner.uploadedImageIds = Array.from({ length: MAX_UPLOADED_IMAGES - 1 }, (_, i) => `existing-${i}`);
   const gate = deferred();
   const processing = deferred();
@@ -39,6 +40,9 @@ test("upload reservations enforce concurrency limits and release expired slots",
     owner.uploadReservations.push({ _id: "expired", expiresAt: new Date(Date.now() - 1) });
     assert.equal((await upload()).status, 200);
     assert.equal(owner.uploadReservations.length, 0);
+    assert.ok(userUpdates.mock.calls.every(({ arguments: [, update] }) => (
+      !update.$pull?.uploadReservations?._id
+    )), "Successful uploads should release their slot in the image tracking write");
   } finally {
     gate.resolve();
     await first;
@@ -47,7 +51,7 @@ test("upload reservations enforce concurrency limits and release expired slots",
 
 test("provider diagnostics and excessive decoded image sizes stay behind upload errors", async (t) => {
   setEnvironment(t, CLOUDINARY_ENV);
-  const { cookie } = await createAccount("upload-error-account");
+  const { cookie, user: owner } = await createAccount("upload-error-account");
   const upload = t.mock.method(cloudinary.uploader, "upload", async () => {
     throw new Error("private-provider-marker");
   });
@@ -58,6 +62,7 @@ test("provider diagnostics and excessive decoded image sizes stay behind upload 
       method: "POST", cookie, body: imageForm({}, image),
     });
     assert.equal(response.status, 502);
+    assert.equal(owner.uploadReservations.length, 0);
     assert.equal(response.data.error, "Could not upload this image. Please try another photo or try again later.");
     assert.ok(!JSON.stringify(response.data).includes("private-provider-marker"));
   }
