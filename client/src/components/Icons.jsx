@@ -24,6 +24,8 @@ export const Icon = ({ name, size = 20, className = '' }) => {
     trash: <><path d="M4 7h16M9 3h6l1 4H8l1-4ZM7 7l1 14h8l1-14M10 11v6M14 11v6"/></>,
     close: <><path d="m6 6 12 12M18 6 6 18"/></>,
     exclude: <><circle cx="12" cy="12" r="8"/><path d="m6.4 6.4 11.2 11.2"/></>,
+    search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></>,
+    chevronRight: <path d="m9 5 7 7-7 7"/>,
     lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>,
     unlock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2"/></>,
     save: <><path d="M5 3h11l3 3v15H5V3Z"/><path d="M8 3v6h7V3M8 21v-7h8v7"/></>,

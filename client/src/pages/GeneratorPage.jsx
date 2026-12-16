@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import OutfitCreator from '../components/OutfitCreator';
+import ExclusionPicker from '../components/ExclusionPicker';
 import { Icon } from '../components/Icons';
 import { Toast } from '../components/UI';
 import { GeneratorSkeleton } from '../components/LoadingSkeletons';
@@ -26,6 +27,8 @@ export default function GeneratorPage() {
   const [requestedAccessories, setAccessoryCount] = useState(0);
   const [generatedItems, setItems] = useState([]);
   const [locked, setLocked] = useState([]);
+  const [lastExcluded, setLastExcluded] = useState(null);
+  const undoButton = useRef(null);
   const [name, setName] = useState('');
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -44,6 +47,9 @@ export default function GeneratorPage() {
     const id = setTimeout(() => setToast((current) => ({ ...current, show: false })), 2300);
     return () => clearTimeout(id);
   }, [toast.show]);
+  useEffect(() => {
+    if (lastExcluded) undoButton.current?.focus({ preventScroll: true });
+  }, [lastExcluded]);
 
   const items = useMemo(() => generatedItems.filter((item) => !excluded.has(item._id)), [generatedItems, excluded]);
   const { counts, excludedItems } = useMemo(() => {
@@ -75,6 +81,7 @@ export default function GeneratorPage() {
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (!data.success) throw new Error();
+      setLastExcluded(null);
       setItems(data.outfit);
       setLocked((current) => current.filter((id) => data.outfit.some((item) => item._id === id)));
     } catch {
@@ -91,6 +98,19 @@ export default function GeneratorPage() {
   const excludePiece = (id, checked) => {
     setItemExcluded(id, checked);
     if (checked) removePiece(id);
+    if (lastExcluded?.item._id === id) setLastExcluded(null);
+  };
+  const excludeFromPreview = (item) => {
+    excludePiece(item._id, true);
+    setLastExcluded({ item, outfit: generatedItems, wasLocked: locked.includes(item._id) });
+  };
+  const undoExclusion = () => {
+    const { item, outfit, wasLocked } = lastExcluded;
+    setItemExcluded(item._id, false);
+    setItems((current) => outfit.filter((piece) => piece === item || current.includes(piece)));
+    if (wasLocked) setLocked((current) => [...current, item._id]);
+    setLastExcluded(null);
+    requestAnimationFrame(() => document.getElementById(`exclude-${item._id}`)?.focus());
   };
   const save = async () => {
     if (!items.length || saving || generating) return;
@@ -146,17 +166,7 @@ export default function GeneratorPage() {
             <button type="button" onClick={() => setAccessoryCount(accessoryCount + 1)} disabled={accessoryCount >= maxAccessories || generating || saving} aria-label="More accessories"><Icon name="plus" size={15}/></button>
           </div>
         </div>
-        {inventory.length > 0 && <details className="generator-exclusions">
-          <summary>Exclude items <span>{excludedItems.length} excluded</span></summary>
-          <p>Check items to skip in outfits generated in this browser. Uncheck an item to include it again.</p>
-          <div className="generator-exclusions__list">{inventory.map((item) =>
-            <label key={item._id}>
-              <input type="checkbox" checked={excluded.has(item._id)} onChange={(event) => excludePiece(item._id, event.target.checked)} disabled={generating || saving}/>
-              <img src={item.imageLink} loading="lazy" alt=""/>
-              <span>{item.name}</span>
-            </label>
-          )}</div>
-        </details>}
+        {inventory.length > 0 && <ExclusionPicker inventory={inventory} excluded={excluded} excludedCount={excludedItems.length} onChange={excludePiece} disabled={generating || saving} saveFailed={saveFailed}/>}
         {saveFailed && <p role="status" className="form-error">Your exclusions apply to this visit. Your browser could not save the change.</p>}
         <button type="button" className="button button--rose button--wide shuffle-button" onClick={generate} disabled={!canGenerate}><Icon name="sparkle" size={18}/>{generating ? 'Generating…' : items.length ? 'Try another outfit' : 'Generate outfit'}</button>
         <p className="recipe-tip"><Icon name="lock" size={15}/>Lock an item to keep it in the next generated outfit.</p>
@@ -166,12 +176,16 @@ export default function GeneratorPage() {
           const isLocked = locked.includes(item._id);
           return <li className={isLocked ? 'is-locked' : ''} key={item._id}>
             <img src={item.imageLink} alt="" draggable="false"/>
-            <span title={item.name}>{item.name}</span>
-            <button type="button" onClick={() => toggleLock(item._id)} aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${item.name}`} aria-pressed={isLocked} disabled={generating || saving}><Icon name={isLocked ? 'lock' : 'unlock'} size={16}/></button>
-            <button type="button" onClick={() => excludePiece(item._id, true)} title="Exclude from generated outfits" aria-label={`Exclude ${item.name} from generated outfits`} disabled={generating || saving}><Icon name="exclude" size={16}/></button>
+            <span className="piece-ribbon__name">{item.name}</span>
+            <button type="button" onClick={() => toggleLock(item._id)} title={isLocked ? 'Unlock item' : 'Keep in the next outfit'} aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${item.name}`} aria-pressed={isLocked} disabled={generating || saving}><Icon name={isLocked ? 'lock' : 'unlock'} size={16}/></button>
+            <button type="button" className="piece-ribbon__exclude" id={`exclude-${item._id}`} onClick={() => excludeFromPreview(item)} title="Exclude from generated outfits" aria-label={`Exclude ${item.name} from generated outfits`} disabled={generating || saving}><Icon name="exclude" size={15}/>Exclude</button>
             <button type="button" onClick={() => removePiece(item._id)} title="Remove from this outfit" aria-label={`Remove ${item.name}`} disabled={generating || saving}><Icon name="close" size={16}/></button>
           </li>;
         })}</ul>}
+        {lastExcluded && excluded.has(lastExcluded.item._id) && <div className="exclusion-notice">
+          <span role="status">{lastExcluded.item.name} excluded.</span>
+          <button type="button" ref={undoButton} onClick={undoExclusion} disabled={generating || saving} aria-label={`Undo exclusion of ${lastExcluded.item.name}`}>Undo</button>
+        </div>}
       </OutfitCreator>
     </div>
   </div>;
