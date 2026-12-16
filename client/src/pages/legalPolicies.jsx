@@ -2,12 +2,12 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 
 export const LEGAL_EMAIL = 'nayef.jaber10@gmail.com';
-export const POLICY_DATE = 'November 26, 2026';
 const email = <a href={`mailto:${LEGAL_EMAIL}`}>{LEGAL_EMAIL}</a>;
 
 export const policies = {
   terms: {
     label: 'Terms',
+    date: '2026-11-26',
     title: 'Terms of Service',
     intro: 'The terms for creating an account and using Malabis.',
     summary: [
@@ -84,6 +84,7 @@ export const policies = {
   },
   privacy: {
     label: 'Privacy',
+    date: '2026-12-15',
     title: 'Privacy Policy',
     intro: 'What data Malabis collects, how it is used, which providers process it, and your privacy choices.',
     summary: [
@@ -102,7 +103,7 @@ export const policies = {
       },
       {
         id: 'wardrobe-data', title: 'Clothing, photos & outfit information',
-        body: <><p>Malabis stores clothing names, categories, colors, image URLs, favorites, and their association with your account. It also stores Cloudinary identifiers for images uploaded by your account so they can be deleted with the account. Saved outfits contain a name, references to selected clothing, and a favorite status. The generator processes selected categories, locked-item selections, and accessory counts alongside your inventory.</p><p>Uploaded images pass through the server for conversion and are sent to Cloudinary for hosting, resizing, optimization, and background removal when selected. Photos may contain personal details beyond the garment. Crop out faces, documents, addresses, and unnecessary information before uploading.</p><p>Malabis does not request access to your entire photo library, contacts, microphone, or precise device location. Choosing a file makes that selected file available for upload.</p></>,
+        body: <><p>Malabis stores clothing names, categories, colors, image URLs, favorites, and their association with your account. It also stores Cloudinary identifiers for images uploaded by your account so they can be deleted with the account. Saved outfits contain a name, references to selected clothing, and a favorite status. When you generate an outfit, your browser sends your selected categories, locked and excluded item IDs, and accessory count to the server. The server uses these choices to pick from your inventory. The exclusion list is saved only in your browser.</p><p>Uploaded images pass through the server for conversion and are sent to Cloudinary for hosting, resizing, optimization, and background removal when selected. Photos may contain personal details beyond the garment. Crop out faces, documents, addresses, and unnecessary information before uploading.</p><p>Malabis does not request access to your entire photo library, contacts, microphone, or precise device location. Choosing a file makes that selected file available for upload.</p></>,
       },
       {
         id: 'technical-data', title: 'Technical data',
@@ -118,7 +119,7 @@ export const policies = {
       },
       {
         id: 'storage', title: 'Cookies & browser storage',
-        body: <><p>Malabis uses the <code>malabis.sid</code> cookie to maintain sign-in, an in-memory cache for profile and wardrobe records, and local storage to remember browser preferences and signal sign-in changes between tabs. Private account records are not saved in browser storage. Sessions expire no later than 30 days after sign-in, even with continued activity. Changing your password ends older sessions, and the current browser receives a new session. The app clears its in-memory cache on logout, account deletion, and authentication failures.</p><p>Optional analytics and personalization choices default to off. The current app records those choices but does not load optional analytics or personalization trackers. These controls do not turn off essential storage, infrastructure logs.</p><p>Read the <Link to="/cookies">Cookie Policy</Link> for storage names, purposes, lifetimes, and third-party considerations. Change optional preferences in <Link to="/cookie-settings">Cookie settings</Link>. Blocking essential storage can prevent sign-in. Choices apply to this browser and do not automatically carry across devices.</p></>,
+        body: <><p>Malabis uses the <code>malabis.sid</code> cookie to maintain sign-in, an in-memory cache for profile and wardrobe records, and local storage to remember browser preferences and signal sign-in changes between tabs. If you exclude pieces in the outfit generator, local storage remembers their item IDs under your account ID. You can edit the list in the generator or clear it by removing Malabis site data. Sessions expire no later than 30 days after sign-in, even with continued activity. Changing your password ends older sessions, and the current browser receives a new session. The app clears its in-memory cache on logout, account deletion, and authentication failures.</p><p>Optional analytics and personalization choices default to off. The current app records those choices but does not load optional analytics or personalization trackers. These controls do not turn off essential storage, infrastructure logs.</p><p>Read the <Link to="/cookies">Cookie Policy</Link> for storage names, purposes, lifetimes, and third-party considerations. Change optional preferences in <Link to="/cookie-settings">Cookie settings</Link>. Blocking essential storage can prevent sign-in. Choices apply to this browser and do not automatically carry across devices.</p></>,
       },
       {
         id: 'sharing', title: 'Who receives information',
@@ -160,11 +161,12 @@ export const policies = {
   },
   cookies: {
     label: 'Cookies',
+    date: '2026-12-15',
     title: 'Cookie Policy',
     intro: 'What Malabis stores in your browser, what each item does, how long it stays, and how to manage your choices.',
     summary: [
       ['A cookie for signing in', 'An essential session cookie connects your browser to your account.'],
-      ['Browser storage', 'Tab storage caches your wardrobe; local storage remembers your choices.'],
+      ['Browser storage', 'Local storage remembers your cookie choices and the items you exclude from generated outfits.'],
       ['Optional tracking is inactive', 'No optional analytics, personalization, or advertising trackers load in the current app.'],
     ],
     sections: [
@@ -174,7 +176,9 @@ export const policies = {
       },
       {
         id: 'storage-details', title: 'What is stored & for how long',
-        body: <><p>The current application sets or writes the following items:</p><div className="legal-table-wrap" role="region" aria-label="Browser storage details" tabIndex={0}><table className="legal-storage-table"><caption>Malabis browser storage inventory</caption><thead><tr><th scope="col">Item & technology</th><th scope="col">Purpose & information</th><th scope="col">Lifetime & controls</th></tr></thead><tbody><tr><th scope="row"><code>malabis.sid</code><span>Session cookie · necessary</span></th><td>Contains a signed session identifier that connects requests to your server-side sign-in session. It is not your password or a copy of your wardrobe.</td><td>Expires no later than 30 days after sign-in, even with continued activity. Changing your password invalidates older sessions. Logging out ends the current session and clears the cookie. Browser settings can remove or block it.</td></tr><tr><th scope="row"><code>malabis:auth-change</code><span>Local storage ? necessary</span></th><td>Contains a notification value so other tabs can clear private cached data after sign-in, logout, or account deletion. It contains no profile or wardrobe records.</td><td>Replaced on the next sign-in change. You can remove it through browser site-data settings.</td></tr><tr><th scope="row"><code>malabis:cookie-preferences:v1</code><span>Local storage · preference record</span></th><td>Saves your analytics and personalization choices and the time you saved them. Both optional choices default to off.</td><td>No automatic expiry is set. Remains until you save new choices, clear site data, or the browser removes it. It is specific to that browser and site origin.</td></tr></tbody></table></div><p>The cookie is configured as HttpOnly, so browser scripts cannot read it, with SameSite=Lax and the Secure flag in production. Browser storage is separate from server-side account records and does not replace your saved wardrobe in the database.</p></>,
+        body: <><p>The current application sets or writes the following items:</p><div className="legal-table-wrap" role="region" aria-label="Browser storage details" tabIndex={0}><table className="legal-storage-table"><caption>Malabis browser storage inventory</caption><thead><tr><th scope="col">Item & technology</th><th scope="col">Purpose & information</th><th scope="col">Lifetime & controls</th></tr></thead><tbody><tr><th scope="row"><code>malabis.sid</code><span>Session cookie · necessary</span></th><td>Contains a signed session identifier that connects requests to your server-side sign-in session. It is not your password or a copy of your wardrobe.</td><td>Expires no later than 30 days after sign-in, even with continued activity. Changing your password invalidates older sessions. Logging out ends the current session and clears the cookie. Browser settings can remove or block it.</td></tr><tr><th scope="row"><code>malabis:auth-change</code><span>Local storage ? necessary</span></th><td>Contains a notification value so other tabs can clear private cached data after sign-in, logout, or account deletion. It contains no profile or wardrobe records.</td><td>Replaced on the next sign-in change. You can remove it through browser site-data settings.</td></tr><tr><th scope="row"><code>malabis:cookie-preferences:v1</code><span>Local storage · preference record</span></th><td>Saves your analytics and personalization choices and the time you saved them. Both optional choices default to off.</td><td>No automatic expiry is set. Remains until you save new choices, clear site data, or the browser removes it. It is specific to that browser and site origin.</td></tr>
+          <tr><th scope="row"><code>malabis:generator-exclusions:v1:{'{accountId}'}</code><span>Local storage · generator preference</span></th><td>The key contains your account ID. It stores the IDs of clothing and accessories you choose to exclude from generated outfits.</td><td>The list has no automatic expiry. Uncheck items under “Exclude items” in the generator, or clear Malabis site data in this browser to remove the list.</td></tr>
+        </tbody></table></div><p>The cookie is configured as HttpOnly, so browser scripts cannot read it, with SameSite=Lax and the Secure flag in production. Browser storage is separate from server-side account records and does not replace your saved wardrobe in the database.</p></>,
       },
       {
         id: 'necessary', title: 'Necessary functionality',

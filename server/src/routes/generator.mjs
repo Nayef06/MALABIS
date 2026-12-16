@@ -14,16 +14,18 @@ const ITEM_ORDER = ["hat", "jacket", "shirt", "pants", "shoes"];
 
 export function generateOutfit(
   inventory,
-  { selectedTypes, lockedItems = [], accessoryCount = 0 },
+  { selectedTypes, lockedItems = [], excludedItems = [], accessoryCount = 0 },
   random = Math.random,
 ) {
   const selectedTypeSet = new Set(selectedTypes);
   const lockedItemIds = new Set(lockedItems.map((itemId) => itemId.toLowerCase()));
-  const itemsByType = inventory.reduce((groups, item) => {
+  const excludedItemIds = new Set(excludedItems.map((itemId) => itemId.toLowerCase()));
+  const eligibleItems = inventory.filter((item) => !excludedItemIds.has(String(item._id)));
+  const itemsByType = eligibleItems.reduce((groups, item) => {
     (groups[item.type] ??= []).push(item);
     return groups;
   }, {});
-  const lockedItemsData = inventory.filter((item) => (
+  const lockedItemsData = eligibleItems.filter((item) => (
     lockedItemIds.has(String(item._id))
   ));
   const outfit = [];

@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import LegalShell from '../components/LegalShell';
 import { Icon } from '../components/Icons';
-import { LEGAL_EMAIL, policies, POLICY_DATE } from './legalPolicies';
+import { LEGAL_EMAIL, policies } from './legalPolicies';
 import './LegalPage.css';
 
 export default function LegalPage({ type }) {
   const policy = policies[type];
+  const policyDate = new Date(policy.date).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
   const [activeSection, setActiveSection] = useState(policy.sections[0].id);
   const [contentsOpen, setContentsOpen] = useState(false);
   const relatedType = type === 'terms' ? 'privacy' : type === 'privacy' ? 'cookies' : 'privacy';
@@ -46,7 +47,7 @@ export default function LegalPage({ type }) {
           <h1>{policy.title}</h1>
           <p className="legal-intro">{policy.intro}</p>
           <div className="legal-meta">
-            <span><span className="legal-status-dot" aria-hidden="true" />Effective <time dateTime="2026-10-22">{POLICY_DATE}</time></span>
+            <span><span className="legal-status-dot" aria-hidden="true" />Effective <time dateTime={policy.date}>{policyDate}</time></span>
             <span>Operated by Nayef · California, USA</span>
             <button type="button" onClick={() => window.print()}>Print / save PDF <Icon name="save" size={15} /></button>
           </div>
@@ -73,7 +74,7 @@ export default function LegalPage({ type }) {
             <article className="legal-paper" aria-label={policy.title}>
               {policy.sections.map(({ id, title, body }, index) => <section className="legal-section" id={id} key={`${type}-${id}`} aria-labelledby={`${id}-title`}><span className="legal-section__number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><div><h2 id={`${id}-title`}>{title}</h2><div className="legal-section__body">{body}</div></div></section>)}
             </article>
-            <div className="legal-document__end"><span>Last updated {POLICY_DATE}</span><a href="#legal-top">Back to top ↑</a></div>
+            <div className="legal-document__end"><span>Last updated {policyDate}</span><a href="#legal-top">Back to top ↑</a></div>
             <Link className="legal-related" to={`/${relatedType}`}><div><span>Continue reading</span><h2>{policies[relatedType].title}</h2><p>{relatedType === 'cookies' ? 'See what is stored in your browser and why.' : 'Understand how your information is handled.'}</p></div><Icon name="arrow" size={24} /></Link>
           </div>
         </div>

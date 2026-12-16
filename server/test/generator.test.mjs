@@ -57,6 +57,26 @@ test("generation honors clothing and accessory locks regardless of ID casing", (
   }
 });
 
+test("exclusions override locks, report unavailable pieces, and apply to one request", () => {
+  const inventory = [
+    { _id: "abcdef0123456789abcdef01", type: "shirt" },
+    { _id: "abcdef0123456789abcdef02", type: "pants" },
+    { _id: "abcdef0123456789abcdef03", type: "accessory" },
+    { _id: "abcdef0123456789abcdef04", type: "accessory" },
+  ];
+  const recipe = { selectedTypes: ["shirt", "pants"], lockedItems: inventory.map(asId), accessoryCount: 2 };
+  const excludedItems = [inventory[0], inventory[2]].map((item) => item._id.toUpperCase());
+  for (const lockedItems of [[], recipe.lockedItems]) {
+    assert.deepEqual(generateOutfit(inventory, { ...recipe, excludedItems, lockedItems }, () => 0), {
+      outfit: [inventory[1], inventory[3]], missingTypes: ["shirt", "accessory"], success: true,
+    });
+  }
+  assert.deepEqual(generateOutfit(inventory, { ...recipe, excludedItems: inventory.map(asId) }), {
+    outfit: [], missingTypes: ["shirt", "pants", "accessory"], success: false,
+  });
+  assert.deepEqual(generateOutfit(inventory, recipe).outfit, inventory);
+});
+
 test("generation fills the requested accessory count without duplicates", () => {
   const inventory = Array.from({ length: 6 }, (_, index) => ({
     _id: `accessory-${index}`,

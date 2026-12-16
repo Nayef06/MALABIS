@@ -17,14 +17,14 @@ import PageTitle from './components/PageTitle';
 import './App.css';
 
 const WardrobeShell = () => {
-  const [sessionVerified, setSessionVerified] = useState(null);
+  const [session, setSession] = useState(null);
   useEffect(() => {
     let active = true;
-    getProfile().then(() => { if (active) setSessionVerified(true); })
-      .catch(() => { if (active) setSessionVerified(false); });
+    getProfile().then((profile) => { if (active) setSession(profile); })
+      .catch(() => { if (active) setSession(false); });
     const endSession = () => {
       clearDataCache();
-      setSessionVerified(false);
+      setSession(false);
     };
     window.addEventListener('malabis:unauthenticated', endSession);
     window.addEventListener('malabis:auth-changed', endSession);
@@ -34,13 +34,13 @@ const WardrobeShell = () => {
       window.removeEventListener('malabis:auth-changed', endSession);
     };
   }, []);
-  if (sessionVerified === false) return <Navigate to="/login" replace />;
+  if (session === false) return <Navigate to="/login" replace />;
   return (
   <div className="app-shell">
     <a className="skip-link" href="#main-content">Skip to content</a>
     <Navbar />
-    <main className="app-main" id="main-content" tabIndex={-1} aria-busy={sessionVerified === null}>
-      {sessionVerified ? <Outlet /> : <p role="status">Checking your session…</p>}
+    <main className="app-main" id="main-content" tabIndex={-1} aria-busy={session === null}>
+      {session ? <Outlet key={session._id} context={session} /> : <p role="status">Checking your session…</p>}
     </main>
   </div>
   );

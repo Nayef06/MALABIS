@@ -27,11 +27,20 @@
 .accessory-step button { width: 34px; height: 36px; display: grid; place-items: center; border: 1px solid var(--recipe-divider); border-radius: 7px; background: #f3eee6; cursor: pointer; }
 .accessory-step button:disabled { opacity: .35; cursor: not-allowed; }
 .accessory-step > div:last-child > b { width: 20px; text-align: center; font-size: .8rem; }
+.generator-exclusions { margin-bottom: 18px; border-block: 1px solid var(--recipe-divider); }
+.generator-exclusions summary { padding: 13px 0; cursor: pointer; font-size: .8rem; font-weight: 600; }
+.generator-exclusions summary span { float: right; color: var(--ink-soft); font-size: .7rem; font-weight: 400; }
+.generator-exclusions p { margin: 0 0 8px; color: var(--ink-soft); font-size: .72rem; line-height: 1.5; }
+.generator-exclusions__list { display: grid; max-height: 210px; overflow-y: auto; margin-bottom: 12px; }
+.generator-exclusions__list label { display: grid; grid-template-columns: auto 30px 1fr; gap: 9px; align-items: center; padding: 4px 6px; border-radius: 5px; font-size: .78rem; overflow-wrap: anywhere; cursor: pointer; }
+.generator-exclusions__list label:has(input:checked) { background: var(--accent-selected); }
+.generator-exclusions__list input { accent-color: var(--rose-deep); }
+.generator-exclusions__list img { width: 30px; height: 34px; object-fit: contain; }
 .shuffle-button { border-radius: 8px; letter-spacing: .02em; }
 .recipe-tip { display: flex; align-items: flex-start; gap: 8px; margin: 15px 0 0; color: var(--ink-soft); font-size: .68rem; line-height: 1.6; }
 .recipe-tip svg { flex-shrink: 0; margin-top: 2px; }
-.piece-ribbon { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 19px 0 0; padding: 16px 0 0; border-top: 1px solid var(--creator-divider); list-style: none; }
-.piece-ribbon > li { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px 30px; align-items: center; gap: 3px; min-width: 0; padding: 6px; border: 1px solid var(--creator-divider); border-radius: 8px; background: #f5f0e8; }
+.piece-ribbon { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 7px; margin: 19px 0 0; padding: 16px 0 0; border-top: 1px solid var(--creator-divider); list-style: none; }
+.piece-ribbon > li { display: grid; grid-template-columns: 30px minmax(0, 1fr) repeat(3, 30px); align-items: center; gap: 3px; min-width: 0; padding: 6px; border: 1px solid var(--creator-divider); border-radius: 8px; background: #f5f0e8; }
 .piece-ribbon > li.is-locked { border-color: rgba(var(--accent-rgb), .3); background: var(--accent-selected); }
 .piece-ribbon img { width: 30px; height: 36px; object-fit: contain; }
 .piece-ribbon span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .65rem; }
@@ -48,7 +57,7 @@
   .type-list label > svg { display: none; }
   .type-list__copy small { font-size: .6rem; }
   .piece-ribbon { grid-template-columns: minmax(0, 1fr); }
-  .piece-ribbon > li { grid-template-columns: 36px minmax(0, 1fr) 40px 40px; }
+  .piece-ribbon > li { grid-template-columns: 36px minmax(0, 1fr) repeat(3, 40px); }
   .piece-ribbon button { width: 40px; height: 40px; }
   .accessory-step button { width: 40px; height: 40px; }
 }

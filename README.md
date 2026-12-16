@@ -197,7 +197,7 @@ Cloudinary then trims fully transparent borders, centers the remaining image on 
 
 - `POST /api/generator/generate`
 
-Send a JSON object with a `selectedTypes` array containing up to five entries from `hat`, `jacket`, `shirt`, `pants`, and `shoes`. Use an empty array for accessories alone. The optional `lockedItems` array takes up to 20 inventory item IDs. Set `accessoryCount` to request 0–5 accessories (default 0).
+Send a JSON object with a `selectedTypes` array containing up to five entries from `hat`, `jacket`, `shirt`, `pants`, and `shoes`. Use an empty array for accessories alone. The optional `lockedItems` array takes up to 20 inventory item IDs. The optional `excludedItems` array takes up to 500 item IDs and takes precedence over locks. The browser remembers exclusions per account and sends them with each generation request. Set `accessoryCount` to request 0–5 accessories (default 0).
 
 The response contains `outfit`, `missingTypes`, and `success`. The generator picks one available piece per selected type and honors matching locks first. If a selected type is unavailable, it appears in `missingTypes`. For example, if you request three accessories and own two, the outfit includes both and `missingTypes` includes `"accessory"`. A partial outfit has `success: true`. An empty outfit has `success: false`.
 

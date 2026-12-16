@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import OutfitCreator from '../components/OutfitCreator';
 import { Icon } from '../components/Icons';
 import { Toast } from '../components/UI';
 import { GeneratorSkeleton } from '../components/LoadingSkeletons';
 import { apiFetch } from '../api';
 import { addOutfit, getInventory } from '../dataCache';
+import { useGeneratorExclusions } from '../hooks/useGeneratorExclusions';
 import './GeneratorPage.css';
 
 const TYPE_OPTIONS = [
@@ -16,11 +18,13 @@ const TYPE_OPTIONS = [
 ];
 
 export default function GeneratorPage() {
+  const profile = useOutletContext();
   const [inventory, setInventory] = useState([]);
+  const { excluded, setItemExcluded, saveFailed } = useGeneratorExclusions(profile._id, inventory);
   const [loading, setLoading] = useState(true);
   const [selectedTypes, setSelectedTypes] = useState(['shirt', 'pants', 'shoes']);
-  const [accessoryCount, setAccessoryCount] = useState(0);
-  const [items, setItems] = useState([]);
+  const [requestedAccessories, setAccessoryCount] = useState(0);
+  const [generatedItems, setItems] = useState([]);
   const [locked, setLocked] = useState([]);
   const [name, setName] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -41,12 +45,23 @@ export default function GeneratorPage() {
     return () => clearTimeout(id);
   }, [toast.show]);
 
-  const byType = useMemo(() => inventory.reduce((groups, item) => ({ ...groups, [item.type]: [...(groups[item.type] || []), item] }), {}), [inventory]);
-  const maxAccessories = Math.min(5, byType.accessory?.length || 0);
-  const availableTypes = selectedTypes.filter((type) => byType[type]?.length);
+  const items = useMemo(() => generatedItems.filter((item) => !excluded.has(item._id)), [generatedItems, excluded]);
+  const { counts, excludedItems } = useMemo(() => {
+    const counts = {};
+    const excludedItems = [];
+    for (const item of inventory) {
+      counts[item.type] ??= 0;
+      if (excluded.has(item._id)) excludedItems.push(item._id);
+      else counts[item.type] += 1;
+    }
+    return { counts, excludedItems };
+  }, [inventory, excluded]);
+  const maxAccessories = Math.min(5, counts.accessory || 0);
+  const accessoryCount = Math.min(requestedAccessories, maxAccessories);
+  const availableTypes = selectedTypes.filter((type) => counts[type]);
   const canGenerate = !loading && !generating && !saving && (availableTypes.length > 0 || accessoryCount > 0);
   const toggleType = (id) => {
-    if (!byType[id]?.length) return;
+    if (!counts[id]) return;
     setSelectedTypes((current) => current.includes(id) ? current.filter((type) => type !== id) : [...current, id]);
   };
   const generate = async () => {
@@ -55,7 +70,7 @@ export default function GeneratorPage() {
     try {
       const response = await apiFetch('/api/generator/generate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ selectedTypes: availableTypes, lockedItems: locked, accessoryCount }),
+        body: JSON.stringify({ selectedTypes: availableTypes, lockedItems: locked, excludedItems, accessoryCount }),
       });
       if (!response.ok) throw new Error();
       const data = await response.json();
@@ -72,6 +87,10 @@ export default function GeneratorPage() {
   const removePiece = (id) => {
     setItems((current) => current.filter((item) => item._id !== id));
     setLocked((current) => current.filter((item) => item !== id));
+  };
+  const excludePiece = (id, checked) => {
+    setItemExcluded(id, checked);
+    if (checked) removePiece(id);
   };
   const save = async () => {
     if (!items.length || saving || generating) return;
@@ -110,23 +129,35 @@ export default function GeneratorPage() {
       <aside className="recipe-panel">
         <header><p className="eyebrow">Options</p><h2>Choose clothing types</h2><p>One piece is picked from each selected type. Add accessories below.</p></header>
         <div className="type-list">{TYPE_OPTIONS.map((type) => {
-          const count = byType[type.id]?.length || 0;
+          const count = counts[type.id] || 0;
           const checked = count > 0 && selectedTypes.includes(type.id);
           return <label key={type.id} className={`${checked ? 'is-checked' : ''} ${!count ? 'is-disabled' : ''}`}>
             <input type="checkbox" checked={checked} disabled={!count || generating || saving} onChange={() => toggleType(type.id)}/>
             <span className="type-list__check"><Icon name={checked ? 'check' : 'plus'} size={15}/></span>
-            <span className="type-list__copy"><b>{type.label}</b><small>{count ? `${type.note} · ${count} in closet` : 'No items yet'}</small></span>
+            <span className="type-list__copy"><b>{type.label}</b><small>{count ? `${type.note} · ${count} available` : counts[type.id] === 0 ? 'All items excluded' : 'No items yet'}</small></span>
             <Icon name={type.id} size={20}/>
           </label>;
         })}</div>
         <div className={`accessory-step ${!maxAccessories ? 'is-disabled' : ''}`}>
-          <div><Icon name="accessory" size={19}/><span><b>Accessories</b><small>{maxAccessories ? `${accessoryCount} in this outfit` : 'No accessories yet'}</small></span></div>
+          <div><Icon name="accessory" size={19}/><span><b>Accessories</b><small>{maxAccessories ? `${accessoryCount} in this outfit` : counts.accessory === 0 ? 'All accessories excluded' : 'No accessories yet'}</small></span></div>
           <div>
-            <button type="button" onClick={() => setAccessoryCount((count) => Math.max(0, count - 1))} disabled={!accessoryCount || generating || saving} aria-label="Fewer accessories"><Icon name="minus" size={15}/></button>
+            <button type="button" onClick={() => setAccessoryCount(accessoryCount - 1)} disabled={!accessoryCount || generating || saving} aria-label="Fewer accessories"><Icon name="minus" size={15}/></button>
             <b aria-live="polite">{accessoryCount}</b>
-            <button type="button" onClick={() => setAccessoryCount((count) => Math.min(maxAccessories, count + 1))} disabled={accessoryCount >= maxAccessories || generating || saving} aria-label="More accessories"><Icon name="plus" size={15}/></button>
+            <button type="button" onClick={() => setAccessoryCount(accessoryCount + 1)} disabled={accessoryCount >= maxAccessories || generating || saving} aria-label="More accessories"><Icon name="plus" size={15}/></button>
           </div>
         </div>
+        {inventory.length > 0 && <details className="generator-exclusions">
+          <summary>Exclude items <span>{excludedItems.length} excluded</span></summary>
+          <p>Check items to skip in outfits generated in this browser. Uncheck an item to include it again.</p>
+          <div className="generator-exclusions__list">{inventory.map((item) =>
+            <label key={item._id}>
+              <input type="checkbox" checked={excluded.has(item._id)} onChange={(event) => excludePiece(item._id, event.target.checked)} disabled={generating || saving}/>
+              <img src={item.imageLink} loading="lazy" alt=""/>
+              <span>{item.name}</span>
+            </label>
+          )}</div>
+        </details>}
+        {saveFailed && <p role="status" className="form-error">Your exclusions apply to this visit. Your browser could not save the change.</p>}
         <button type="button" className="button button--rose button--wide shuffle-button" onClick={generate} disabled={!canGenerate}><Icon name="sparkle" size={18}/>{generating ? 'Generating…' : items.length ? 'Try another outfit' : 'Generate outfit'}</button>
         <p className="recipe-tip"><Icon name="lock" size={15}/>Lock an item to keep it in the next generated outfit.</p>
       </aside>
@@ -137,7 +168,8 @@ export default function GeneratorPage() {
             <img src={item.imageLink} alt="" draggable="false"/>
             <span title={item.name}>{item.name}</span>
             <button type="button" onClick={() => toggleLock(item._id)} aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${item.name}`} aria-pressed={isLocked} disabled={generating || saving}><Icon name={isLocked ? 'lock' : 'unlock'} size={16}/></button>
-            <button type="button" onClick={() => removePiece(item._id)} aria-label={`Remove ${item.name}`} disabled={generating || saving}><Icon name="close" size={16}/></button>
+            <button type="button" onClick={() => excludePiece(item._id, true)} title="Exclude from generated outfits" aria-label={`Exclude ${item.name} from generated outfits`} disabled={generating || saving}><Icon name="exclude" size={16}/></button>
+            <button type="button" onClick={() => removePiece(item._id)} title="Remove from this outfit" aria-label={`Remove ${item.name}`} disabled={generating || saving}><Icon name="close" size={16}/></button>
           </li>;
         })}</ul>}
       </OutfitCreator>

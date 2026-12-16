@@ -38,6 +38,7 @@ test("outfit and generator requests reject nested item ID arrays", async () => {
     for (const [path, json, field] of [
       ["/api/outfits", { name: "Nested IDs", clothingItems: [nestedIds] }, "clothingItems"],
       ["/api/generator/generate", { selectedTypes: ["shirt"], lockedItems: [nestedIds] }, "lockedItems"],
+      ["/api/generator/generate", { selectedTypes: ["shirt"], excludedItems: [nestedIds] }, "excludedItems"],
     ]) {
       const response = await request(path, { method: "POST", cookie, json });
       assert.equal(response.status, 400, `${path} must reject ${JSON.stringify(json)}`);

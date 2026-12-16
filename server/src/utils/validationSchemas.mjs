@@ -2,6 +2,7 @@ import {
   CLOTHING_COLORS,
   CLOTHING_TYPES,
 } from "../models/clothingItem.mjs";
+import { MAX_INVENTORY_ITEMS } from "./helpers.mjs";
 
 const itemIdValidation = {
   in: ["params"],
@@ -204,6 +205,12 @@ export const generatorValidationSchema = {
     isString: { bail: true, errorMessage: "Each locked item ID must be a string" },
     isMongoId: { errorMessage: "Each locked item ID must be valid" },
   },
+  excludedItems: {
+    in: ["body"],
+    optional: true,
+    isArray: { bail: true, options: { max: MAX_INVENTORY_ITEMS }, errorMessage: `excludedItems must contain at most ${MAX_INVENTORY_ITEMS} IDs` },
+  },
+  "excludedItems.*": outfitValidationSchema["clothingItems.*"],
   accessoryCount: {
     in: ["body"],
     optional: true,
