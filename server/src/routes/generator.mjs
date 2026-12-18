@@ -20,14 +20,17 @@ export function generateOutfit(
   const selectedTypeSet = new Set(selectedTypes);
   const lockedItemIds = new Set(lockedItems.map((itemId) => itemId.toLowerCase()));
   const excludedItemIds = new Set(excludedItems.map((itemId) => itemId.toLowerCase()));
-  const eligibleItems = inventory.filter((item) => !excludedItemIds.has(String(item._id)));
-  const itemsByType = eligibleItems.reduce((groups, item) => {
-    (groups[item.type] ??= []).push(item);
-    return groups;
-  }, {});
-  const lockedItemsData = eligibleItems.filter((item) => (
-    lockedItemIds.has(String(item._id))
-  ));
+  const availableByType = {};
+  const lockedItemsData = [];
+  for (const item of inventory) {
+    const itemId = String(item._id);
+    if (excludedItemIds.has(itemId)) continue;
+    if (lockedItemIds.has(itemId)) {
+      lockedItemsData.push(item);
+    } else {
+      (availableByType[item.type] ??= []).push(item);
+    }
+  }
   const outfit = [];
   const missingTypes = [];
 
@@ -40,9 +43,7 @@ export function generateOutfit(
       continue;
     }
 
-    const availableItems = (itemsByType[type] ?? []).filter((item) => (
-      !lockedItemIds.has(String(item._id))
-    ));
+    const availableItems = availableByType[type] ?? [];
     if (availableItems.length === 0) {
       missingTypes.push(type);
       continue;
@@ -57,9 +58,7 @@ export function generateOutfit(
     ).slice(0, accessoryCount);
     outfit.push(...lockedAccessories);
 
-    const availableAccessories = (itemsByType.accessory ?? []).filter((item) => (
-      !lockedItemIds.has(String(item._id))
-    ));
+    const availableAccessories = availableByType.accessory ?? [];
     const remaining = Math.min(
       accessoryCount - lockedAccessories.length,
       availableAccessories.length,
