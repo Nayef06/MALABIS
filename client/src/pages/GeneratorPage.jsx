@@ -7,7 +7,8 @@ import { Icon } from '../components/Icons';
 import { Toast } from '../components/UI';
 import { GeneratorSkeleton } from '../components/LoadingSkeletons';
 import { apiFetch } from '../api';
-import { addOutfit, getInventory } from '../dataCache';
+import { addOutfit } from '../dataCache';
+import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
 import { useGeneratorExclusions } from '../hooks/useGeneratorExclusions';
 import './GeneratorPage.css';
 
@@ -19,11 +20,10 @@ const TYPE_OPTIONS = [
   { id: 'hat', label: 'Hat', note: 'caps, beanies & other hats' },
 ];
 
-export default function GeneratorPage() {
+export default function GeneratorPage({ active }) {
   const profile = useOutletContext();
-  const [inventory, setInventory] = useState([]);
+  const { data: inventory, loading, failed } = useWardrobeCollection('inventory', active);
   const { excluded, setItemExcluded, saveFailed } = useGeneratorExclusions(profile._id, inventory);
-  const [loading, setLoading] = useState(true);
   const [selectedTypes, setSelectedTypes] = useState(['shirt', 'pants', 'shoes']);
   const [requestedAccessories, setAccessoryCount] = useState(0);
   const [generatedItems, setItems] = useState([]);
@@ -36,13 +36,8 @@ export default function GeneratorPage() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
 
   useEffect(() => {
-    let active = true;
-    getInventory(profile)
-      .then((inventory) => { if (active) setInventory(inventory); })
-      .catch(() => { if (active) setToast({ show: true, type: 'error', message: 'Could not load your clothes. Try refreshing the page.' }); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [profile]);
+    if (failed) setToast({ show: true, type: 'error', message: 'Could not load your clothes. Try refreshing the page.' });
+  }, [failed]);
   useEffect(() => {
     if (!toast.show) return;
     const id = setTimeout(() => setToast((current) => ({ ...current, show: false })), 2300);
@@ -52,7 +47,10 @@ export default function GeneratorPage() {
     if (lastExcluded) undoButton.current?.focus({ preventScroll: true });
   }, [lastExcluded]);
 
-  const items = useMemo(() => generatedItems.filter((item) => !excluded.has(item._id)), [generatedItems, excluded]);
+  const items = useMemo(() => {
+    const byId = new Map(inventory.map(item => [item._id, item]));
+    return generatedItems.map(item => byId.get(item._id)).filter(item => item && !excluded.has(item._id));
+  }, [generatedItems, inventory, excluded]);
   const { counts, excludedItems } = useMemo(() => {
     const counts = {};
     const excludedItems = [];
@@ -108,7 +106,7 @@ export default function GeneratorPage() {
   const undoExclusion = () => {
     const { item, outfit, wasLocked } = lastExcluded;
     setItemExcluded(item._id, false);
-    setItems((current) => outfit.filter((piece) => piece === item || current.includes(piece)));
+    setItems((current) => outfit.filter((piece) => piece._id === item._id || current.includes(piece)));
     if (wasLocked) setLocked((current) => [...current, item._id]);
     setLastExcluded(null);
     requestAnimationFrame(() => document.getElementById(`exclude-${item._id}`)?.focus());
@@ -167,7 +165,7 @@ export default function GeneratorPage() {
             <button type="button" onClick={() => setAccessoryCount(accessoryCount + 1)} disabled={accessoryCount >= maxAccessories || generating || saving} aria-label="More accessories"><Icon name="plus" size={15}/></button>
           </div>
         </div>
-        {inventory.length > 0 && <ExclusionPicker inventory={inventory} excluded={excluded} excludedCount={excludedItems.length} onChange={excludePiece} disabled={generating || saving} saveFailed={saveFailed}/>}
+        {active && inventory.length > 0 && <ExclusionPicker inventory={inventory} excluded={excluded} excludedCount={excludedItems.length} onChange={excludePiece} disabled={generating || saving} saveFailed={saveFailed}/>}
         {saveFailed && <p role="status" className="form-error">Your exclusions apply to this visit. Your browser could not save the change.</p>}
         <button type="button" className="button button--rose button--wide shuffle-button" onClick={generate} disabled={!canGenerate}><Icon name="sparkle" size={18}/>{generating ? 'Generating…' : items.length ? 'Try another outfit' : 'Generate outfit'}</button>
         <p className="recipe-tip"><Icon name="lock" size={15}/>Lock an item to keep it in the next generated outfit.</p>

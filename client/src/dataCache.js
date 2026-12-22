@@ -14,10 +14,28 @@ const cache = {
 
 const pending = {};
 let generation = 0;
+const listeners = new Set();
+
+export function subscribeToCache(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function notify() {
+  for (const listener of listeners) listener();
+}
+
+export function cachedProfile() {
+  return cache.profile;
+}
+
+export function cachedCollection(profile, key) {
+  if (!profile || profile !== cache.profile) return null;
+  return cache[key];
+}
 
 async function loadOnce(key, endpoint, responseKey, verifiedProfile) {
-  // The route just verified this exact profile. Standalone reads (including
-  // the outfit builder) still verify the current account before using memory.
+  // Standalone reads verify independently of the signed-in wardrobe shell.
   if (verifiedProfile && verifiedProfile !== cache.profile) throw new Error('Session changed. Please try again.');
   if (!verifiedProfile) await getProfile();
   if (Array.isArray(cache[key])) return cache[key];
@@ -30,6 +48,7 @@ async function loadOnce(key, endpoint, responseKey, verifiedProfile) {
       const data = await response.json();
       if (startedAt !== generation) throw new Error('Session changed. Please try again.');
       cache[key] = data[responseKey] || [];
+      notify();
       return cache[key];
     })
     .finally(() => {
@@ -42,6 +61,7 @@ async function loadOnce(key, endpoint, responseKey, verifiedProfile) {
 function update(key, updater) {
   if (!Array.isArray(cache[key])) return null;
   cache[key] = updater(cache[key]);
+  notify();
   return cache[key];
 }
 
@@ -51,6 +71,7 @@ export function getInventory(verifiedProfile) {
 
 export function setInventory(items) {
   cache.inventory = items;
+  notify();
   return cache.inventory;
 }
 
@@ -111,6 +132,7 @@ export function getProfile(collection) {
       if (include && Array.isArray(data[collection])) cache[collection] = data[collection];
       cache.ownerId = profile._id;
       cache.profile = profile;
+      notify();
       return cache.profile;
     })
     .catch(error => {
@@ -126,6 +148,7 @@ export function getProfile(collection) {
 
 export function updateProfile(changes) {
   cache.profile = safeProfile({ ...(cache.profile || {}), ...changes });
+  notify();
   return cache.profile;
 }
 
@@ -160,6 +183,7 @@ export function clearDataCache({ broadcast = false } = {}) {
   delete pending.inventory;
   delete pending.outfits;
   delete pending.profile;
+  notify();
   try {
     sessionStorage.removeItem('malabis:data-cache:v1');
     if (broadcast) localStorage.setItem(AUTH_CHANGE_KEY, `${Date.now()}:${Math.random()}`);

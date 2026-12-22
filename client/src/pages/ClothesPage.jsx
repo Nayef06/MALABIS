@@ -1,12 +1,12 @@
 import { previewUrl } from '../starterClothing.mjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog, EmptyState, Modal, Toast } from '../components/UI';
 import { ClosetSkeleton } from '../components/LoadingSkeletons';
 import { apiFetch } from '../api';
 import { prepareImageUpload } from '../prepareImageUpload';
-import { addInventoryItem, getInventory, removeInventoryItems, updateInventoryItem } from '../dataCache';
+import { addInventoryItem, removeInventoryItems, updateInventoryItem } from '../dataCache';
 import { useAnimatedReorder } from '../hooks/useAnimatedReorder';
 import './ClothesPage.css';
 
@@ -21,10 +21,10 @@ const COLORS = [
 ];
 const TINTS = { red:'#ead1cc',orange:'#edd6c3',yellow:'#efe5bd',green:'#dce3d1',blue:'#d9e5e9',purple:'#e4dce6',brown:'#dfd0c5',black:'#d6d1cc',gray:'#e4e2dd',white:'#f6f2e9' };
 
-function Garment({ item, onFavorite, onDelete, index, selecting, selected, onSelect, deleting }) {
+function Garment({ item, onFavorite, onDelete, selecting, selected, onSelect, deleting }) {
   const canDelete = !item.isFavorited;
   return (
-    <article className={`garment ${selected ? 'is-selected' : ''}`} data-reorder-id={item._id} style={{ '--garment-delay': `${Math.min(index * 35, 280)}ms` }}>
+    <article className={`garment ${selected ? 'is-selected' : ''}`} data-reorder-id={item._id}>
       <div className="garment__image-wrap" style={{ '--garment-tint': TINTS[item.color] || '#ebe3d7' }}>
         {item.imageLink ? <img src={previewUrl(item.imageLink)} decoding="async" loading="lazy" alt={item.name} draggable="false"/> : <Icon name={item.type} size={70}/>}
         {selecting && <label className={`garment__selection ${canDelete ? '' : 'is-protected'}`} title={canDelete ? `Select ${item.name}` : 'Unfavorite before removing'}>
@@ -137,16 +137,18 @@ function AddPieces({ onClose, onAdded }) {
   );
 }
 
-export default function ClothesPage() {
-  const profile = useOutletContext();
-  const [items,setItems] = useState([]); const [loading,setLoading] = useState(true); const [error,setError] = useState('');
+export default function ClothesPage({ active }) {
+  const { data: items, loading, failed } = useWardrobeCollection('inventory', active);
+  const error = failed ? 'Could not load your clothes. Try refreshing the page.' : '';
   const [filter,setFilter] = useState('all'); const [addOpen,setAddOpen] = useState(false); const [confirmIds,setConfirmIds] = useState(null);
   const [selecting,setSelecting] = useState(false); const [selectedIds,setSelectedIds] = useState(new Set()); const [deleting,setDeleting] = useState(false);
   const selectionRef = useRef(null);
   const { containerRef: railsRef, capture: captureReorder } = useAnimatedReorder();
   const [selectionHeight,setSelectionHeight] = useState(0);
   const [toast,setToast] = useState({ show:false, message:'', type:'success' });
-  useEffect(() => { getInventory(profile).then(setItems).catch(() => setError('Could not load your clothes. Try refreshing the page.')).finally(() => setLoading(false)); }, [profile]);
+  useEffect(() => {
+    if (!active) { setAddOpen(false); setConfirmIds(null); }
+  }, [active]);
   useEffect(() => { if (!toast.show) return; const id=setTimeout(() => setToast((t)=>({...t,show:false})),2200); return () => clearTimeout(id); }, [toast.show]);
   useEffect(() => {
     const selection = selectionRef.current;
@@ -174,9 +176,18 @@ export default function ClothesPage() {
   };
   const favorite = async (item) => {
     captureReorder(item._id);
-    const value=!item.isFavorited; setItems((current)=>current.map((piece)=>piece._id===item._id?{...piece,isFavorited:value}:piece));
-    try { const response=await apiFetch(`/api/clothing/${item._id}/favorite`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({isFavorited:value})}); if(!response.ok) throw new Error(); updateInventoryItem(item._id,{isFavorited:value}); }
-    catch { captureReorder(item._id); setItems((current)=>current.map((piece)=>piece._id===item._id?{...piece,isFavorited:!value}:piece)); setToast({show:true,type:'error',message:'Could not update favorites. Try again.'}); }
+    const isFavorited = !item.isFavorited;
+    updateInventoryItem(item._id, { isFavorited });
+    try {
+      const response = await apiFetch(`/api/clothing/${item._id}/favorite`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isFavorited }),
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      captureReorder(item._id);
+      updateInventoryItem(item._id, { isFavorited: !isFavorited });
+      setToast({ show: true, type: 'error', message: 'Could not update favorites. Try again.' });
+    }
   };
   const remove = async () => {
     if (!confirmIds?.length || deleting) return;
@@ -196,7 +207,6 @@ export default function ClothesPage() {
       }
     } catch { /* Keep unsuccessful pieces available for another attempt. */ }
     const failedCount = confirmIds.length - removedIds.size;
-    setItems((current) => current.filter((item) => !removedIds.has(item._id)));
     setSelectedIds((current) => new Set([...current].filter((id) => !removedIds.has(id))));
     setConfirmIds(null);
     setDeleting(false);
@@ -209,7 +219,7 @@ export default function ClothesPage() {
       setToast({show:true,type:'success',message:removedIds.size === 1 ? 'Item removed.' : `${removedIds.size} items removed.`});
     }
   };
-  const add = (item) => { const cached=addInventoryItem(item); setItems(cached || ((current)=>[...current,item])); setToast({show:true,type:'success',message:'Item added.'}); };
+  const add = (item) => { addInventoryItem(item); setToast({show:true,type:'success',message:'Item added.'}); };
 
   return (
     <div className={`page closet-page${selecting ? ' is-selecting' : ''}`} style={{ '--closet-selection-height': `${selectionHeight}px` }}>
@@ -220,7 +230,7 @@ export default function ClothesPage() {
         <div className="closet-selection__summary"><strong role="status">{selectedItems.length} selected</strong><span>Remove items from favorites before deleting them.</span><button type="button" className="icon-button closet-selection__cancel" onClick={toggleSelection} disabled={deleting} aria-label="Cancel selection"><Icon name="close" size={18}/></button></div>
         <div className="button-row"><button type="button" className="button button--quiet closet-selection__all" onClick={() => setSelectedIds(new Set(allSelected ? [] : selectableItems.map((item) => item._id)))} disabled={!selectableItems.length || deleting}>{allSelected ? 'Deselect all' : 'Select all'}</button><button type="button" className="button button--danger" onClick={() => setConfirmIds(selectedItems.map((item) => item._id))} disabled={!selectedItems.length || deleting}><Icon name="trash" size={16}/><span>{deleting ? 'Deleting…' : <>Delete <span className="closet-selection__delete-detail">selected </span>({selectedItems.length})</>}</span></button></div>
       </div>}
-      {loading ? <ClosetSkeleton/> : error ? <EmptyState title="Could not load clothes" copy={error}/> : grouped.length===0 ? <EmptyState title={filter==='favorites'?'No favorites yet':'No clothes yet'} copy={filter==='favorites'?'Select the heart on an item to add it to favorites.':'Upload a photo to add your first item.'} action={filter==='all'?()=>setAddOpen(true):()=>changeFilter('all')} actionLabel={filter==='all'?'Add item':'View all items'}/> : <div className="closet-rails" ref={railsRef}>{grouped.map((group)=><section className="closet-rail" key={group.id}><header><div><Icon name={group.id} size={19}/><h2>{group.label}</h2></div><span>{group.items.length} {group.items.length===1?'item':'items'}</span></header><div className="closet-rail__rod"/><div className="closet-rail__items">{group.items.sort((a,b)=>Number(!!b.isFavorited)-Number(!!a.isFavorited)).map((item,index)=><Garment key={item._id} item={item} index={index} onFavorite={favorite} onDelete={setConfirmIds} selecting={selecting} selected={!item.isFavorited && selectedIds.has(item._id)} onSelect={select} deleting={deleting}/>)}</div></section>)}</div>}
+      {loading ? <ClosetSkeleton/> : error ? <EmptyState title="Could not load clothes" copy={error}/> : grouped.length===0 ? <EmptyState title={filter==='favorites'?'No favorites yet':'No clothes yet'} copy={filter==='favorites'?'Select the heart on an item to add it to favorites.':'Upload a photo to add your first item.'} action={filter==='all'?()=>setAddOpen(true):()=>changeFilter('all')} actionLabel={filter==='all'?'Add item':'View all items'}/> : <div className="closet-rails" ref={railsRef}>{grouped.map((group)=><section className="closet-rail" key={group.id}><header><div><Icon name={group.id} size={19}/><h2>{group.label}</h2></div><span>{group.items.length} {group.items.length===1?'item':'items'}</span></header><div className="closet-rail__rod"/><div className="closet-rail__items">{group.items.sort((a,b)=>Number(!!b.isFavorited)-Number(!!a.isFavorited)).map((item)=><Garment key={item._id} item={item} onFavorite={favorite} onDelete={setConfirmIds} selecting={selecting} selected={!item.isFavorited && selectedIds.has(item._id)} onSelect={select} deleting={deleting}/>)}</div></section>)}</div>}
       {addOpen && <AddPieces onClose={()=>setAddOpen(false)} onAdded={add}/>}<ConfirmDialog open={!!confirmIds} onClose={()=>setConfirmIds(null)} onConfirm={remove} noun="item" count={confirmIds?.length || 1} pending={deleting}/>
     </div>
   );

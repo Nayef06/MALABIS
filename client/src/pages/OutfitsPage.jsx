@@ -1,6 +1,6 @@
 import { previewUrl } from '../starterClothing.mjs';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
 import OutfitCanvas, { placeItems } from '../components/OutfitCanvas';
 import OutfitCreator from '../components/OutfitCreator';
 import { Icon } from '../components/Icons';
@@ -8,15 +8,14 @@ import { ConfirmDialog, EmptyState, Modal, Toast } from '../components/UI';
 import { BuilderSkeleton, OutfitCreatorSkeleton, OutfitsSkeleton } from '../components/LoadingSkeletons';
 import { apiFetch } from '../api';
 import { exportOutfit } from '../exportOutfit';
-import { addOutfit, getInventory, getOutfits, removeOutfit, updateOutfit } from '../dataCache';
+import { addOutfit, removeOutfit, updateOutfit } from '../dataCache';
 import { useAnimatedReorder } from '../hooks/useAnimatedReorder';
 import './OutfitsPage.css';
 
 const TYPES = [ ['all','All'],['shirt','Tops'],['pants','Bottoms'],['jacket','Outerwear'],['shoes','Shoes'],['hat','Hats'],['accessory','Accessories'] ];
 
 function Builder({ open,onClose,onSaved }) {
-  const [inventory, setInventory] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const { data: inventory, loading, failed } = useWardrobeCollection('inventory', open);
   const [filter, setFilter] = useState('all');
   const [items, setItems] = useState([]);
   const [name, setName] = useState('');
@@ -24,14 +23,11 @@ function Builder({ open,onClose,onSaved }) {
   const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    setLoading(true); setItems([]); setName(''); setFilter('all'); setError('');
-    getInventory()
-      .then((inventory) => { if (active) setInventory(inventory); })
-      .catch(() => { if (active) setError('Could not load your clothes. Try again.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    setItems([]); setName(''); setFilter('all'); setError('');
   }, [open]);
+  useEffect(() => {
+    if (failed) setError('Could not load your clothes. Try again.');
+  }, [failed]);
   const visible = inventory.filter((item) => filter === 'all' || item.type === filter);
   const selectedIds = useMemo(() => new Set(items.map((item) => item._id)), [items]);
   const togglePiece = (item) => setItems((current) => current.some((piece) => piece._id === item._id)
@@ -160,22 +156,49 @@ function Look({ outfit,index,onFavorite,onDelete,onRename }) {
   </article>;
 }
 
-export default function OutfitsPage(){
-  const profile = useOutletContext();
+export default function OutfitsPage({ active }){
+  const { data: outfits, loading, failed } = useWardrobeCollection('outfits', active);
   const { containerRef: gridRef, capture: captureReorder } = useAnimatedReorder();
-  const [outfits,setOutfits]=useState([]);const [loading,setLoading]=useState(true);const [builder,setBuilder]=useState(false);const [confirmId,setConfirmId]=useState(null);const [filter,setFilter]=useState('all');const [toast,setToast]=useState({show:false,message:'',type:'success'});
-  useEffect(()=>{getOutfits(profile).then(setOutfits).catch(()=>setOutfits([])).finally(()=>setLoading(false))},[profile]);
+  const [builder,setBuilder]=useState(false);const [confirmId,setConfirmId]=useState(null);const [filter,setFilter]=useState('all');const [toast,setToast]=useState({show:false,message:'',type:'success'});
+  useEffect(() => {
+    if (!active) { setBuilder(false); setConfirmId(null); }
+    else if (failed) setToast({ show: true, type: 'error', message: 'Could not load your outfits. Try again.' });
+  }, [active, failed]);
   useEffect(()=>{if(!toast.show)return;const id=setTimeout(()=>setToast((t)=>({...t,show:false})),2200);return()=>clearTimeout(id)},[toast.show]);
   const visible=useMemo(()=>outfits.filter((outfit)=>filter==='all'||outfit.isFavorited).sort((a,b)=>Number(!!b.isFavorited)-Number(!!a.isFavorited)),[outfits,filter]);
-  const favorite=async(outfit)=>{captureReorder(outfit._id);const value=!outfit.isFavorited;setOutfits((current)=>current.map((look)=>look._id===outfit._id?{...look,isFavorited:value}:look));try{const response=await apiFetch(`/api/outfits/${outfit._id}/favorite`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({isFavorited:value})});if(!response.ok)throw new Error();updateOutfit(outfit._id,{isFavorited:value});}catch{captureReorder(outfit._id);setOutfits((current)=>current.map((look)=>look._id===outfit._id?{...look,isFavorited:!value}:look));setToast({show:true,type:'error',message:'Could not update favorites. Try again.'})}};
-  const remove=async()=>{const id=confirmId;setConfirmId(null);try{const response=await apiFetch(`/api/outfits/${id}`,{method:'DELETE'});if(!response.ok)throw new Error();const cached=removeOutfit(id);setOutfits(cached||outfits.filter((look)=>look._id!==id));setToast({show:true,type:'success',message:'Outfit removed.'})}catch{setToast({show:true,type:'error',message:'Could not remove this outfit. Try again.'})}};
-  const saved=(outfit)=>{setOutfits((current)=>[...current,outfit]);setToast({show:true,type:'success',message:'Outfit saved.'})};
+  const favorite = async outfit => {
+    captureReorder(outfit._id);
+    const isFavorited = !outfit.isFavorited;
+    updateOutfit(outfit._id, { isFavorited });
+    try {
+      const response = await apiFetch(`/api/outfits/${outfit._id}/favorite`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isFavorited }),
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      captureReorder(outfit._id);
+      updateOutfit(outfit._id, { isFavorited: !isFavorited });
+      setToast({ show: true, type: 'error', message: 'Could not update favorites. Try again.' });
+    }
+  };
+  const remove = async () => {
+    const id = confirmId;
+    setConfirmId(null);
+    try {
+      const response = await apiFetch(`/api/outfits/${id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error();
+      removeOutfit(id);
+      setToast({ show: true, type: 'success', message: 'Outfit removed.' });
+    } catch {
+      setToast({ show: true, type: 'error', message: 'Could not remove this outfit. Try again.' });
+    }
+  };
+  const saved=()=>setToast({show:true,type:'success',message:'Outfit saved.'});
   const rename=async(outfit,name)=>{
     const response=await apiFetch(`/api/outfits/${outfit._id}/name`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
     if(!response.ok)throw new Error();
     const data=await response.json();
     updateOutfit(outfit._id,{name:data.outfit.name});
-    setOutfits((current)=>current.map((look)=>look._id===outfit._id?{...look,name:data.outfit.name}:look));
   };
   return <div className="page lookbook-page"><Toast {...toast}/><header className="page-heading lookbook-heading"><div><p className="eyebrow">Saved for later</p><h1>My outfits</h1></div><p className="page-heading__copy">Export a look as an image to keep it on your phone or share it.</p><button className="button button--rose" onClick={()=>setBuilder(true)}><Icon name="plus" size={18}/> Create an outfit</button></header>
     <div className="lookbook-tabs"><button className={filter==='all'?'is-active':''} onClick={()=>setFilter('all')}>All outfits</button><button className={filter==='favorites'?'is-active':''} onClick={()=>setFilter('favorites')}><Icon name="heart" size={15}/> Favorites</button><span>{visible.length} {visible.length===1?'outfit':'outfits'}</span></div>

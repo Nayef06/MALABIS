@@ -52,7 +52,6 @@ export default function AccountPage() {
 
   const logout = async () => {
     setLoggingOut(true);
-    clearDataCache();
     try {
       await logoutSession();
       clearDataCache({ broadcast: true });

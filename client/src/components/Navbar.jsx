@@ -8,13 +8,14 @@ const links = [
   { to: '/outfits', label: 'Outfits', icon: 'jacket' },
 ];
 
-const Navbar = () => {
+const Navbar = ({ onPrepare }) => {
   return (
     <header className="wardrobe-nav">
       <NavLink className="wardrobe-nav__brand" to="/clothes"><Brand /></NavLink>
       <nav className="wardrobe-nav__links" aria-label="Main navigation">
         {links.map(({ to, label, icon }) => (
-          <NavLink key={to} to={to} className={({ isActive }) => `wardrobe-link ${isActive ? 'is-active' : ''}`}>
+          <NavLink key={to} to={to} onPointerEnter={() => onPrepare(to)} onFocus={() => onPrepare(to)}
+            className={({ isActive }) => `wardrobe-link ${isActive ? 'is-active' : ''}`}>
             <Icon name={icon} size={18}/><span>{label}</span>
           </NavLink>
         ))}

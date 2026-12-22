@@ -31,11 +31,12 @@ function browser(fetch, { legacy = false } = {}) {
   });
   const api = vm.runInContext(`${apiSource}\n${cacheSource}\n({
     apiFetch, logoutSession, getProfile, getInventory, getOutfits, removeInventoryItems, clearDataCache,
+    cachedCollection, cachedProfile, subscribeToCache, updateProfile,
   })`, context);
   return { ...api, session, local, window };
 }
 
-test("cold routes use one request, and new navigations revalidate before cache reuse", async () => {
+test("a cold wardrobe uses one request and later identity checks invalidate older profiles", async () => {
   const calls = [];
   const app = browser(async url => {
     calls.push(url);
@@ -51,6 +52,25 @@ test("cold routes use one request, and new navigations revalidate before cache r
   await assert.rejects(app.getInventory(first), /Session changed/);
   app.clearDataCache();
   await assert.rejects(app.getInventory(second), /Session changed/);
+});
+
+test("mounted tabs share updates, and snapshots are scoped to the verified session", async () => {
+  const app = browser(async () => response({ _id: "a", inventory: [{ _id: "shirt" }] }));
+  const profile = await app.getProfile("inventory");
+  assert.equal(app.cachedCollection(profile, "inventory")[0]._id, "shirt");
+  assert.equal(app.cachedCollection({ ...profile }, "inventory"), null);
+  const counts = [];
+  const unsubscribe = app.subscribeToCache(() => {
+    counts.push(app.cachedCollection(app.cachedProfile(), "inventory")?.length);
+  });
+  app.updateProfile({ displayName: "New name" });
+  assert.equal(app.cachedCollection(profile, "inventory"), null);
+  app.removeInventoryItems(new Set(["shirt"]));
+  app.window.dispatchEvent(new Event("malabis:unauthenticated"));
+  assert.equal(app.cachedProfile(), null);
+  unsubscribe();
+  app.clearDataCache();
+  assert.deepEqual(counts, [1, 0, undefined]);
 });
 
 test("an older API can return just a profile and the client fetches the missing collection", async () => {

@@ -214,6 +214,7 @@ npm run build     # Create a production build in dist/
 npm run preview   # Preview the production build
 npm run lint      # Run ESLint
 npm run benchmark # Measure the production build in local Chrome
+npm run test:navigation # Verify tab state and session clearing after a build
 ```
 
 ### Server (`server/`)
@@ -263,6 +264,6 @@ Authentication and upload limits use shared MongoDB counters with a TTL index in
 
 Accounts can hold up to 500 clothing records, 250 outfits, and 1,000 tracked uploaded images. Upload reservations prevent concurrent requests from exceeding the image limit; abandoned reservations expire after 10 minutes. Multipart forms accept one image and bounded metadata fields, and decoded images are limited to 50 million pixels. Inventory and outfit reads are bounded to the corresponding account limits, including for older accounts above those limits. These limits are defined in the existing server helpers and route files.
 
-Private browser caches stay in memory and require server identity verification before reuse. Legacy private session-storage entries are removed. A local-storage notification containing no account records coordinates sign-in changes between tabs. Failed logout requests show an error so users can retry.
+The wardrobe verifies the account on entry and rechecks it when the browser tab becomes visible again. Closet, Create, and Outfits share an in-memory cache and preserve their views during navigation. Account forms unmount on exit. Logout, unauthorized responses and cross-tab sign-in changes clear the private views. The cross-tab notification contains no account records. Failed logout requests show an error so users can retry.
 
 Vercel frontend response headers enforce CSP, framing restrictions, MIME sniffing protection, and a referrer policy. The API sets its own response headers. Docker database ports bind to loopback for local development.

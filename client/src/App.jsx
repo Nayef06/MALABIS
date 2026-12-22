@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { BrowserRouter as Router, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { clearDataCache, getProfile } from './dataCache';
+import { cachedProfile, getInventory, getOutfits, getProfile, subscribeToCache } from './dataCache';
 import LandingPage from './LandingPage';
 import Navbar from './components/Navbar';
 import PageTitle from './components/PageTitle';
@@ -17,34 +17,61 @@ const wardrobePages = {
   '/outfits': () => import('./pages/OutfitsPage'),
   '/generator': () => import('./pages/GeneratorPage'),
 };
-const wardrobeRoutes = Object.entries(wardrobePages).map(([path, load]) => {
-  const Page = lazy(load);
-  return <Route key={path} path={path} element={<Page />} />;
-});
+const pages = Object.entries(wardrobePages).map(([path, load]) => ({ path, Page: memo(lazy(load)) }));
+const tabs = ['/clothes', '/generator', '/outfits'];
+
+function prepareTab(path) {
+  const profile = cachedProfile();
+  if (!profile) return;
+  // Start a first visit on hover or focus. The page shares any pending read.
+  wardrobePages[path]().catch(() => {});
+  const read = path === '/outfits' ? getOutfits : getInventory;
+  read(profile).catch(() => {});
+}
+
+function WardrobePages({ route }) {
+  const [visited, setVisited] = useState([]);
+  useEffect(() => {
+    if (tabs.includes(route)) {
+      setVisited(current => current.includes(route) ? current : [...current, route]);
+    }
+  }, [route]);
+
+  // Keep drafts, filters and horizontal scroll positions. Account forms
+  // unmount on exit so passwords never linger in an inactive panel.
+  return pages.map(({ path, Page }) => {
+    const active = route === path;
+    if (!active && !visited.includes(path)) return null;
+    return (
+      <div key={path} hidden={!active} className="wardrobe-tab">
+        <Page active={active} />
+      </div>
+    );
+  });
+}
+
+const wardrobeRoutes = pages.map(({ path }) => (
+  <Route key={path} path={path} element={<WardrobePages route={path} />} />
+));
 
 const WardrobeShell = () => {
   const { pathname } = useLocation();
-  // A signed-in visit to / continues to /clothes with the same verified result.
-  const route = pathname.toLowerCase().replace(/\/+$/, '') || '/clothes';
+  const [entry] = useState(() => pathname.toLowerCase().replace(/\/+$/, '') || '/');
   const [verified, setVerified] = useState(null);
-  const session = verified?.route === route ? verified.profile : null;
-  useEffect(() => {
-    // Fetch the route chunk in parallel with authentication on direct visits.
-    wardrobePages[pathname]?.().catch(() => {});
-  }, [pathname]);
+  // The prerendered homepage never contains an authenticated profile.
+  const profile = useSyncExternalStore(subscribeToCache, cachedProfile, () => null);
 
   useEffect(() => {
     let active = true;
-    setVerified(null);
-    const collection = route === '/outfits' ? 'outfits'
-      : ['/clothes', '/generator'].includes(route) ? 'inventory' : undefined;
-    getProfile(collection).then((profile) => { if (active) setVerified({ route, profile }); })
-      .catch(() => { if (active) setVerified({ route, profile: false }); });
+    wardrobePages[entry]?.().catch(() => {});
+    const collection = entry === '/outfits' ? 'outfits'
+      : ['/', '/clothes', '/generator'].includes(entry) ? 'inventory' : undefined;
     const endSession = () => {
       active = false;
-      clearDataCache();
-      setVerified({ route, profile: false });
+      setVerified(false);
     };
+    getProfile(collection).then(() => { if (active) setVerified(true); })
+      .catch(() => { if (active) endSession(); });
     window.addEventListener('malabis:unauthenticated', endSession);
     window.addEventListener('malabis:auth-changed', endSession);
     return () => {
@@ -52,15 +79,26 @@ const WardrobeShell = () => {
       window.removeEventListener('malabis:unauthenticated', endSession);
       window.removeEventListener('malabis:auth-changed', endSession);
     };
-  }, [route]);
+  }, [entry]);
+
+  useEffect(() => {
+    if (!verified) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') getProfile().catch(() => setVerified(false));
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [verified]);
+
+  const session = verified && profile;
   if (pathname === '/') return session ? <Navigate to="/clothes" replace /> : <Outlet />;
-  if (session === false) return <Navigate to="/login" replace />;
+  if (verified === false || (verified && !profile)) return <Navigate to="/login" replace />;
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <Navbar />
-      <main className="app-main" id="main-content" tabIndex={-1} aria-busy={session === null}>
-        {session ? <Outlet key={session._id} context={session} /> : <p role="status">Checking your session…</p>}
+      <Navbar onPrepare={prepareTab} />
+      <main className="app-main" id="main-content" tabIndex={-1} aria-busy={!session}>
+        {session && <Outlet key={session._id} context={session} />}
       </main>
     </div>
   );
@@ -70,7 +108,7 @@ function App() {
   return (
     <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <PageTitle />
-      <Suspense fallback={<p role="status">Loading…</p>}>
+      <Suspense fallback={null}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
