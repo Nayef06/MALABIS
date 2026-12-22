@@ -7,6 +7,39 @@ import { defaultClothingItems as previewClothingItems } from "../../client/src/s
 
 const { clothingItems, outfits, request, createAccount } = useTestApp();
 
+test("bulk removal reports only owned pieces and preserves other users' items", async () => {
+  const { cookie, user } = await createAccount("bulk");
+  const other = await createAccount("different");
+  const [a, b, c] = user.inventory.map(asId);
+  const foreign = asId(other.user.inventory[0]);
+  const saved = await request("/api/outfits", {
+    cookie, method: "POST", json: { name: "Layered", clothingItems: [a, b, c] },
+  });
+  assert.equal(saved.status, 201);
+  const remove = itemIds => request("/api/clothing", { cookie, method: "DELETE", json: { itemIds } });
+  assert.equal((await remove([foreign])).status, 403);
+  const response = await remove([a.toUpperCase(), foreign, b, a]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.data.removedIds, [a, b]);
+  assert.equal((await remove([a, b])).status, 403);
+  assert.deepEqual(user.inventory.map(asId).filter(id => [a, b, c].includes(id)), [c]);
+  assert.deepEqual(outfits.get(saved.data.outfit._id).clothingItems.map(asId), [c]);
+  assert.equal(clothingItems.has(a) || clothingItems.has(b), false);
+  assert.ok(clothingItems.has(foreign));
+  assert.ok(other.user.inventory.map(asId).includes(foreign));
+});
+
+test("bulk removal validates the whole list before changing inventory", async () => {
+  const { cookie, user } = await createAccount("batch-validation");
+  const id = asId(user.inventory[0]);
+  const remove = itemIds => request("/api/clothing", { cookie, method: "DELETE", json: { itemIds } });
+  for (const ids of [undefined, [], id, [id, [id]], [id, "invalid"], Array(MAX_INVENTORY_ITEMS + 1).fill(id)]) {
+    assert.equal((await remove(ids)).status, 400);
+  }
+  assert.equal((await request("/api/clothing", { method: "DELETE", json: { itemIds: [id] } })).status, 401);
+  assert.ok(clothingItems.has(id) && user.inventory.map(asId).includes(id));
+});
+
 test("concurrent collection writes cannot exceed the final available slot", async () => {
   const { cookie, user: owner } = await createAccount("quota-account");
   const itemId = owner.inventory[0];

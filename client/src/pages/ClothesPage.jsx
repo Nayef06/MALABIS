@@ -1,10 +1,12 @@
+import { previewUrl } from '../starterClothing.mjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog, EmptyState, Modal, Toast } from '../components/UI';
 import { ClosetSkeleton } from '../components/LoadingSkeletons';
 import { apiFetch } from '../api';
 import { prepareImageUpload } from '../prepareImageUpload';
-import { addInventoryItem, getInventory, removeInventoryItem, updateInventoryItem } from '../dataCache';
+import { addInventoryItem, getInventory, removeInventoryItems, updateInventoryItem } from '../dataCache';
 import { useAnimatedReorder } from '../hooks/useAnimatedReorder';
 import './ClothesPage.css';
 
@@ -24,7 +26,7 @@ function Garment({ item, onFavorite, onDelete, index, selecting, selected, onSel
   return (
     <article className={`garment ${selected ? 'is-selected' : ''}`} data-reorder-id={item._id} style={{ '--garment-delay': `${Math.min(index * 35, 280)}ms` }}>
       <div className="garment__image-wrap" style={{ '--garment-tint': TINTS[item.color] || '#ebe3d7' }}>
-        {item.imageLink ? <img src={item.imageLink} alt={item.name} draggable="false"/> : <Icon name={item.type} size={70}/>} 
+        {item.imageLink ? <img src={previewUrl(item.imageLink)} decoding="async" loading="lazy" alt={item.name} draggable="false"/> : <Icon name={item.type} size={70}/>}
         {selecting && <label className={`garment__selection ${canDelete ? '' : 'is-protected'}`} title={canDelete ? `Select ${item.name}` : 'Unfavorite before removing'}>
           <input type="checkbox" checked={selected} onChange={() => onSelect(item)} disabled={!canDelete || deleting} aria-label={`Select ${item.name || 'Unnamed item'}`}/>
         </label>}
@@ -136,6 +138,7 @@ function AddPieces({ onClose, onAdded }) {
 }
 
 export default function ClothesPage() {
+  const profile = useOutletContext();
   const [items,setItems] = useState([]); const [loading,setLoading] = useState(true); const [error,setError] = useState('');
   const [filter,setFilter] = useState('all'); const [addOpen,setAddOpen] = useState(false); const [confirmIds,setConfirmIds] = useState(null);
   const [selecting,setSelecting] = useState(false); const [selectedIds,setSelectedIds] = useState(new Set()); const [deleting,setDeleting] = useState(false);
@@ -143,7 +146,7 @@ export default function ClothesPage() {
   const { containerRef: railsRef, capture: captureReorder } = useAnimatedReorder();
   const [selectionHeight,setSelectionHeight] = useState(0);
   const [toast,setToast] = useState({ show:false, message:'', type:'success' });
-  useEffect(() => { getInventory().then(setItems).catch(() => setError('Could not load your clothes. Try refreshing the page.')).finally(() => setLoading(false)); }, []);
+  useEffect(() => { getInventory(profile).then(setItems).catch(() => setError('Could not load your clothes. Try refreshing the page.')).finally(() => setLoading(false)); }, [profile]);
   useEffect(() => { if (!toast.show) return; const id=setTimeout(() => setToast((t)=>({...t,show:false})),2200); return () => clearTimeout(id); }, [toast.show]);
   useEffect(() => {
     const selection = selectionRef.current;
@@ -178,15 +181,20 @@ export default function ClothesPage() {
   const remove = async () => {
     if (!confirmIds?.length || deleting) return;
     setDeleting(true);
-    const removedIds = new Set();
-    for (const id of confirmIds) {
-      try {
-        const response = await apiFetch(`/api/clothing/${id}`, { method:'DELETE' });
-        if (!response.ok) throw new Error();
-        removeInventoryItem(id);
-        removedIds.add(id);
-      } catch { /* Keep unsuccessful pieces available for another attempt. */ }
-    }
+    let removedIds = new Set();
+    try {
+      const single = confirmIds.length === 1;
+      const response = single
+        ? await apiFetch(`/api/clothing/${confirmIds[0]}`, { method: 'DELETE' })
+        : await apiFetch('/api/clothing', {
+          method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ itemIds: confirmIds }),
+        });
+      if (response.ok) {
+        removedIds = new Set(single ? confirmIds : (await response.json()).removedIds);
+        removeInventoryItems(removedIds);
+      }
+    } catch { /* Keep unsuccessful pieces available for another attempt. */ }
     const failedCount = confirmIds.length - removedIds.size;
     setItems((current) => current.filter((item) => !removedIds.has(item._id)));
     setSelectedIds((current) => new Set([...current].filter((id) => !removedIds.has(id))));

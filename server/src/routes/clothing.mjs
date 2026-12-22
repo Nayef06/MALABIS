@@ -6,6 +6,7 @@ import {
   favoriteValidationSchema,
   renameValidationSchema,
   resourceIdValidationSchema,
+  validateInventoryIds,
 } from "../utils/validationSchemas.mjs";
 import { checkSchema } from "express-validator";
 import { User } from "../models/user.mjs";
@@ -22,6 +23,7 @@ import {
 } from "../utils/helpers.mjs";
 import {
   getUserInventory,
+  sendCollection,
   invalidateInventory,
   invalidateUserData,
 } from "../services/userData.mjs";
@@ -102,18 +104,11 @@ async function discardUploadedImage(userId, publicId) {
   }
 }
 
-async function sendInventory(req, res) {
-  const { data, cacheHit } = await getUserInventory(req.user._id);
-  res.set("X-Cache", cacheHit ? "HIT" : "MISS");
-  return data;
-}
-
 router.get(
   "/api/clothing",
   requireAuthentication,
   asyncHandler(async (req, res) => {
-    const inventory = await sendInventory(req, res);
-    res.json({ inventory });
+    sendCollection(res, "inventory", await getUserInventory(req.user._id));
   }),
 );
 
@@ -180,8 +175,46 @@ router.get(
   "/api/clothing/inventory",
   requireAuthentication,
   asyncHandler(async (req, res) => {
-    const inventory = await sendInventory(req, res);
-    res.json({ items: inventory });
+    sendCollection(res, "items", await getUserInventory(req.user._id));
+  }),
+);
+
+async function removeClothing(userId, ids) {
+  const requested = [...new Set(ids.map(id => id.toLowerCase()))];
+  const owner = await User.findOneAndUpdate(
+    { _id: userId, inventory: { $in: requested } },
+    { $pull: { inventory: { $in: requested } } },
+    { returnDocument: "before", projection: { inventory: 1, outfits: 1 }, lean: true },
+  );
+  if (!owner) return [];
+
+  // Only delete IDs that were actually in this closet at the atomic pull.
+  const owned = new Set(owner.inventory.map(String));
+  const removedIds = requested.filter(id => owned.has(id));
+  try {
+    await Promise.all([
+      ClothingItem.deleteMany({ _id: { $in: removedIds } }),
+      Outfit.updateMany(
+        { _id: { $in: owner.outfits } },
+        { $pull: { clothingItems: { $in: removedIds } } },
+      ),
+    ]);
+  } finally {
+    await invalidateUserData(userId);
+  }
+  return removedIds;
+}
+
+router.delete(
+  "/api/clothing",
+  requireAuthentication,
+  validateInventoryIds("itemIds"),
+  asyncHandler(async (req, res) => {
+    const removedIds = await removeClothing(req.user._id, req.body.itemIds);
+    if (!removedIds.length) {
+      return res.status(403).json({ error: "Not authorized to delete these items." });
+    }
+    return res.json({ removedIds });
   }),
 );
 
@@ -191,23 +224,10 @@ router.delete(
   checkSchema(resourceIdValidationSchema),
   validateRequest,
   asyncHandler(async (req, res) => {
-    const itemId = req.params.id;
-    const owner = await User.findOneAndUpdate(
-      { _id: req.user._id, inventory: itemId },
-      { $pull: { inventory: itemId } },
-    );
-    if (!owner) {
+    const removedIds = await removeClothing(req.user._id, [req.params.id]);
+    if (!removedIds.length) {
       return res.status(403).json({ error: "Not authorized to delete this item." });
     }
-
-    await Promise.all([
-      ClothingItem.findByIdAndDelete(itemId),
-      Outfit.updateMany(
-        { _id: { $in: owner.outfits } },
-        { $pull: { clothingItems: itemId } },
-      ),
-    ]);
-    await invalidateUserData(req.user._id);
     return res.sendStatus(204);
   }),
 );

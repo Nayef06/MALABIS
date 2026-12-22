@@ -1,10 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { apiFetch } from './api';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import Brand from './components/Brand';
 import { DoodleStar, Icon } from './components/Icons';
-import { LandingSkeleton } from './components/LoadingSkeletons';
-import { defaultClothingItems } from './starterClothing.mjs';
+import { defaultClothingItems, previewUrl } from './starterClothing.mjs';
 import './LandingPage.css';
 
 const looks = [
@@ -40,7 +38,7 @@ function PreviewImage({ piece, className = '', decorative = false }) {
   const item = previewPieces[piece];
   return failed
     ? <span className={`${className} preview-image-fallback`} aria-hidden="true">{item.name}</span>
-    : <img className={className} src={item.image} alt={decorative ? '' : item.name} loading="lazy" draggable="false" onError={() => setFailed(true)} />;
+    : <img className={className} src={previewUrl(item.image)} decoding="async" alt={decorative ? '' : item.name} loading="lazy" draggable="false" onError={() => setFailed(true)} />;
 }
 
 function OutfitPreview() {
@@ -96,24 +94,14 @@ function OutfitPreview() {
 }
 
 export default function LandingPage() {
-  const [signedIn, setSignedIn] = useState(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    apiFetch('/api/auth/status', { signal: controller.signal })
-      .then((response) => { if (!controller.signal.aborted) setSignedIn(response.ok); })
-      .catch(() => { if (!controller.signal.aborted) setSignedIn(false); });
-    return () => controller.abort();
-  }, []);
-  if (signedIn === null) return <LandingSkeleton />;
-  if (signedIn) return <Navigate to="/clothes" replace />;
-  const wardrobeLink = signedIn ? '/clothes' : '/signup';
+  const wardrobeLink = '/signup';
   return (
     <div className="landing">
       <a className="landing__skip" href="#main-content">Skip to content</a>
       <header className="landing__nav">
         <Link to="/" aria-label="Malabis home"><Brand /></Link>
         <nav className="landing__section-nav" aria-label="About Malabis"><a href="#how-it-works">How it works</a><a href="#your-wardrobe">Your closet</a></nav>
-        <div className="landing__nav-actions"><Link to={signedIn ? '/clothes' : '/login'}>{signedIn ? 'My closet' : 'Log in'}</Link><Link className="button button--rose" to={wardrobeLink}>{signedIn ? 'Open closet' : 'Create account'}<Icon name="arrow" size={16} /></Link></div>
+        <div className="landing__nav-actions"><Link to="/login">Log in</Link><Link className="button button--rose" to={wardrobeLink}>Create account<Icon name="arrow" size={16} /></Link></div>
       </header>
       <main id="main-content">
         <section className="landing__hero" aria-labelledby="hero-title">
@@ -121,7 +109,7 @@ export default function LandingPage() {
             <p className="landing__eyebrow"><span /> YOUR DIGITAL CLOSET</p>
             <h1 id="hero-title">Organize your<br />clothes. Plan<br /><em>your outfits.</em></h1>
             <p className="landing__lede">Upload your clothes, put outfits together, and save them for later.</p>
-            <div className="landing__cta-row"><Link className="button button--rose" to={wardrobeLink}>{signedIn ? 'Open my closet' : 'Create account'}<Icon name="arrow" size={18} /></Link><a className="landing__demo-link" href="#try-an-outfit">Try the demo <span aria-hidden="true">↗</span></a></div>
+            <div className="landing__cta-row"><Link className="button button--rose" to={wardrobeLink}>Create account<Icon name="arrow" size={18} /></Link><a className="landing__demo-link" href="#try-an-outfit">Try the demo <span aria-hidden="true">↗</span></a></div>
             <p className="landing__hero-note">Build outfits yourself or generate combinations from your closet.</p>
             <div className="landing__benefits"><span><Icon name="hanger" size={18} /> Your clothes</span><span><Icon name="sparkle" size={18} /> Outfit generator</span><span><Icon name="heart" size={18} /> Saved outfits</span></div>
           </div>
@@ -141,9 +129,9 @@ export default function LandingPage() {
             <div className="wardrobe-collection__grid">{wardrobeSamples.map((piece, index) => <div className="wardrobe-piece" key={piece}><div><span className="wardrobe-piece__number">0{index + 1}</span><PreviewImage piece={piece} /><Icon name="heart" size={15} /></div><p>{previewPieces[piece].name}</p><span>{previewPieces[piece].category}</span></div>)}</div>
             <p className="wardrobe-collection__note">View your clothes by category and mark favorites.</p>
           </div>
-          <div className="landing__wardrobe-copy"><p className="landing__eyebrow">YOUR CLOSET</p><h2 id="wardrobe-title">See all your clothes<br />in one place.</h2><p>Keep a record of what you own and use it to plan outfits.</p><Link to={wardrobeLink} className="landing__text-link">{signedIn ? 'Open my closet' : 'Create account'} <Icon name="arrow" size={18} /></Link></div>
+          <div className="landing__wardrobe-copy"><p className="landing__eyebrow">YOUR CLOSET</p><h2 id="wardrobe-title">See all your clothes<br />in one place.</h2><p>Keep a record of what you own and use it to plan outfits.</p><Link to={wardrobeLink} className="landing__text-link">Create account <Icon name="arrow" size={18} /></Link></div>
         </section>
-        <section className="landing__closing"><DoodleStar /><p className="landing__eyebrow">GET STARTED</p><h2>Start planning outfits</h2><p>Add your clothes and create your first outfit.</p><Link className="button button--rose" to={wardrobeLink}>{signedIn ? 'Open my closet' : 'Create account'}<Icon name="arrow" size={17} /></Link></section>
+        <section className="landing__closing"><DoodleStar /><p className="landing__eyebrow">GET STARTED</p><h2>Start planning outfits</h2><p>Add your clothes and create your first outfit.</p><Link className="button button--rose" to={wardrobeLink}>Create account<Icon name="arrow" size={17} /></Link></section>
       </main>
       <footer className="landing__footer"><div><Brand /><span>Clothes organizer and outfit planner.</span></div><nav aria-label="Legal"><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><Link to="/cookies">Cookies</Link><Link to="/cookie-settings">Cookie settings</Link></nav><span className="landing__copyright">© {new Date().getFullYear()} Malabis</span></footer>
     </div>

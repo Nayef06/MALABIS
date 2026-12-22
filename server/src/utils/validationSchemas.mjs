@@ -4,6 +4,32 @@ import {
 } from "../models/clothingItem.mjs";
 import { MAX_INVENTORY_ITEMS } from "./helpers.mjs";
 
+// Avoid expanding up to 500 wildcard chains. Keep the indexed validation
+// errors used by API clients, and bound the work before visiting any IDs.
+export function validateInventoryIds(field, { optional = false } = {}) {
+  return (req, res, next) => {
+    const ids = req.body?.[field];
+    if (optional && ids === undefined) return next();
+    const errors = [];
+    const error = (path, msg) => errors.push({ type: "field", msg, path, location: "body" });
+    if (!Array.isArray(ids) || ids.length > MAX_INVENTORY_ITEMS || (!optional && !ids.length)) {
+      error(field, optional
+        ? `${field} must contain at most ${MAX_INVENTORY_ITEMS} IDs`
+        : `${field} must contain between 1 and ${MAX_INVENTORY_ITEMS} IDs`);
+    } else {
+      for (let i = 0; i < ids.length; i++) {
+        if (typeof ids[i] !== "string") {
+          error(`${field}[${i}]`, "Each clothing item ID must be a string");
+        } else if (!/^[a-f\d]{24}$/i.test(ids[i])) {
+          error(`${field}[${i}]`, "Each clothing item ID must be valid");
+        }
+      }
+    }
+    if (errors.length) return res.status(400).json({ errors });
+    return next();
+  };
+}
+
 const itemIdValidation = {
   in: ["params"],
   isMongoId: { errorMessage: "Invalid resource ID" },
@@ -205,12 +231,6 @@ export const generatorValidationSchema = {
     isString: { bail: true, errorMessage: "Each locked item ID must be a string" },
     isMongoId: { errorMessage: "Each locked item ID must be valid" },
   },
-  excludedItems: {
-    in: ["body"],
-    optional: true,
-    isArray: { bail: true, options: { max: MAX_INVENTORY_ITEMS }, errorMessage: `excludedItems must contain at most ${MAX_INVENTORY_ITEMS} IDs` },
-  },
-  "excludedItems.*": outfitValidationSchema["clothingItems.*"],
   accessoryCount: {
     in: ["body"],
     optional: true,

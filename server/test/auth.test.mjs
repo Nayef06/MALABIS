@@ -7,6 +7,26 @@ import { Outfit } from "../src/models/outfit.mjs";
 
 const { users, clothingItems, outfits, request, signUp, logIn, createAccount } = useTestApp();
 
+test("session bootstrap includes only the requested collection for the signed-in account", async () => {
+  const { cookie, user } = await createAccount("bootstrap");
+  const other = await createAccount("someone-else");
+  const path = "/api/auth/status?include=inventory";
+  assert.equal((await request(path)).status, 401);
+  const response = await request(path, { cookie });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal(response.headers.get("x-cache"), "MISS");
+  assert.deepEqual(response.data.inventory.map(asId), user.inventory.map(asId));
+  assert.ok(!response.data.inventory.some(item => other.user.inventory.map(asId).includes(item._id)));
+  assert.equal(response.data.password, undefined);
+  assert.equal(response.data.outfits, undefined);
+  const looks = await request("/api/auth/status?include=outfits", { cookie });
+  assert.deepEqual(looks.data.outfits, []);
+  assert.equal(looks.data.inventory, undefined);
+  const unknown = await request("/api/auth/status?include=password", { cookie });
+  assert.deepEqual(unknown.data, { _id: asId(user), displayName: user.displayName, username: user.username });
+});
+
 test("password changes and deletion require current credentials and revoke older sessions", async () => {
   assert.equal((await signUp("secure-account")).status, 201);
   const first = await logIn("secure-account");

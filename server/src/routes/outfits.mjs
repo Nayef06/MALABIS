@@ -16,7 +16,7 @@ import {
   MAX_OUTFITS,
   rateLimit,
 } from "../utils/helpers.mjs";
-import { getUserOutfits, invalidateOutfits } from "../services/userData.mjs";
+import { getUserOutfits, invalidateOutfits, sendCollection } from "../services/userData.mjs";
 
 const router = Router();
 
@@ -24,9 +24,7 @@ router.get(
   "/api/outfits",
   requireAuthentication,
   asyncHandler(async (req, res) => {
-    const { data, cacheHit } = await getUserOutfits(req.user._id);
-    res.set("X-Cache", cacheHit ? "HIT" : "MISS");
-    res.json({ outfits: data });
+    sendCollection(res, "outfits", await getUserOutfits(req.user._id));
   }),
 );
 

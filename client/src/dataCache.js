@@ -15,8 +15,11 @@ const cache = {
 const pending = {};
 let generation = 0;
 
-async function loadOnce(key, endpoint, responseKey) {
-  await getProfile();
+async function loadOnce(key, endpoint, responseKey, verifiedProfile) {
+  // The route just verified this exact profile. Standalone reads (including
+  // the outfit builder) still verify the current account before using memory.
+  if (verifiedProfile && verifiedProfile !== cache.profile) throw new Error('Session changed. Please try again.');
+  if (!verifiedProfile) await getProfile();
   if (Array.isArray(cache[key])) return cache[key];
   if (pending[key]) return pending[key];
 
@@ -42,8 +45,8 @@ function update(key, updater) {
   return cache[key];
 }
 
-export function getInventory() {
-  return loadOnce('inventory', '/api/clothing/inventory', 'items');
+export function getInventory(verifiedProfile) {
+  return loadOnce('inventory', '/api/clothing/inventory', 'items', verifiedProfile);
 }
 
 export function setInventory(items) {
@@ -67,16 +70,17 @@ export function updateInventoryItem(itemId, changes) {
   )));
 }
 
-export function removeInventoryItem(itemId) {
-  update('outfits', outfits => outfits.map(outfit => ({
-    ...outfit,
-    clothingItems: (outfit.clothingItems || []).filter(item => item?._id !== itemId),
-  })));
-  return update('inventory', items => items.filter(item => item._id !== itemId));
+export function removeInventoryItems(removedIds) {
+  update('outfits', outfits => outfits.map(outfit => {
+    const pieces = outfit.clothingItems || [];
+    const clothingItems = pieces.filter(item => !removedIds.has(item?._id ?? item));
+    return clothingItems.length === pieces.length ? outfit : { ...outfit, clothingItems };
+  }));
+  return update('inventory', items => items.filter(item => !removedIds.has(item._id)));
 }
 
-export function getOutfits() {
-  return loadOnce('outfits', '/api/outfits', 'outfits');
+export function getOutfits(verifiedProfile) {
+  return loadOnce('outfits', '/api/outfits', 'outfits', verifiedProfile);
 }
 
 function safeProfile(profile = {}) {
@@ -87,16 +91,24 @@ function safeProfile(profile = {}) {
   };
 }
 
-export function getProfile() {
+export function getProfile(collection) {
   if (pending.profile) return pending.profile;
 
   const startedAt = generation;
-  const request = apiFetch('/api/auth/status')
+  const include = (collection === 'inventory' || collection === 'outfits') && !cache[collection];
+  const request = apiFetch(include ? `/api/auth/status?include=${collection}` : '/api/auth/status')
     .then(async response => {
+      // A collection failure must not look like an expired login. The page
+      // can retry the regular data endpoint after verifying the session.
+      if (include && response.status >= 500 && startedAt === generation) {
+        response = await apiFetch('/api/auth/status');
+      }
       if (!response.ok) throw new Error('Failed to load profile');
-      const profile = safeProfile(await response.json());
+      const data = await response.json();
+      const profile = safeProfile(data);
       if (!profile._id || startedAt !== generation) throw new Error('Session changed. Please sign in again.');
       if (cache.ownerId && cache.ownerId !== profile._id) clearDataCache();
+      if (include && Array.isArray(data[collection])) cache[collection] = data[collection];
       cache.ownerId = profile._id;
       cache.profile = profile;
       return cache.profile;

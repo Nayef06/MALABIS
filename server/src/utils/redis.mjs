@@ -1,5 +1,3 @@
-import { createClient } from "redis";
-
 const DEFAULT_CACHE_TTL_SECONDS = 300;
 
 let client;
@@ -24,6 +22,7 @@ export async function initializeRedis() {
 
   connectPromise = Promise.resolve()
     .then(async () => {
+      const { createClient } = await import("redis");
       client = createClient({
         url,
         // Let cache helpers fall back immediately if Redis disconnects.
@@ -62,29 +61,37 @@ export function redisStatus() {
   return client?.isReady ? "connected" : "disconnected";
 }
 
-export async function getCachedJson(key) {
+export async function getCachedJsonEntry(key) {
   if (!client?.isReady) return null;
 
   try {
-    const value = await client.get(key);
-    return value === null ? null : JSON.parse(value);
+    const json = await client.get(key);
+    return json === null ? null : { data: JSON.parse(json), json };
   } catch (error) {
     console.error(`Redis GET failed for ${key}:`, error.message);
     return null;
   }
 }
 
+export async function getCachedJson(key) {
+  return (await getCachedJsonEntry(key))?.data ?? null;
+}
+
 export async function setCachedJson(key, value) {
   if (!client?.isReady) return;
 
   try {
-    await client.set(key, JSON.stringify(value), { EX: cacheTtlSeconds() });
+    const json = JSON.stringify(value);
+    await client.set(key, json, { EX: cacheTtlSeconds() });
+    return json;
   } catch (error) {
     console.error(`Redis SET failed for ${key}:`, error.message);
   }
 }
 
 export async function deleteCachedKeys(...keys) {
+  // A mutation during startup must invalidate any previous instance's cache.
+  if (connectPromise) await connectPromise;
   if (!client?.isReady || keys.length === 0) return;
 
   try {

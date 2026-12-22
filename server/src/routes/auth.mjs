@@ -19,7 +19,7 @@ import { checkSchema } from "express-validator";
 import { createDefaultClothingItems } from "../utils/defaultClothing.mjs";
 import { ClothingItem } from "../models/clothingItem.mjs";
 import { Outfit } from "../models/outfit.mjs";
-import { invalidateUserData } from "../services/userData.mjs";
+import { getUserInventory, getUserOutfits, invalidateUserData } from "../services/userData.mjs";
 import { deleteCloudinaryImages } from "../utils/cloudinary.mjs";
 
 const router = Router();
@@ -34,13 +34,22 @@ router.post(
   (_req, res) => res.sendStatus(200),
 );
 
-router.get("/api/auth/status", requireAuthentication, (req, res) => {
-  res.json({
+router.get("/api/auth/status", requireAuthentication, asyncHandler(async (req, res) => {
+  const profile = {
     _id: req.user._id,
     username: req.user.username,
     displayName: req.user.displayName,
-  });
-});
+  };
+  // A cold page can get its first collection under the same session check.
+  const include = req.query.include;
+  if (include === "inventory" || include === "outfits") {
+    const read = include === "inventory" ? getUserInventory : getUserOutfits;
+    const { data, cacheHit } = await read(req.user._id);
+    res.set("X-Cache", cacheHit ? "HIT" : "MISS");
+    profile[include] = data;
+  }
+  res.json(profile);
+}));
 
 router.post("/api/auth/logout", requireAuthentication, (req, res, next) => {
   req.logout((err) => {

@@ -30,10 +30,64 @@ function browser(fetch, { legacy = false } = {}) {
     sessionStorage: storage(session), localStorage: storage(local),
   });
   const api = vm.runInContext(`${apiSource}\n${cacheSource}\n({
-    apiFetch, logoutSession, getInventory, clearDataCache,
+    apiFetch, logoutSession, getProfile, getInventory, getOutfits, removeInventoryItems, clearDataCache,
   })`, context);
   return { ...api, session, local, window };
 }
+
+test("cold routes use one request, and new navigations revalidate before cache reuse", async () => {
+  const calls = [];
+  const app = browser(async url => {
+    calls.push(url);
+    return response({ _id: "a", inventory: [{ _id: "shirt" }] });
+  });
+  const first = await app.getProfile("inventory");
+  assert.equal(first.inventory, undefined);
+  assert.equal((await app.getInventory(first))[0]._id, "shirt");
+  assert.deepEqual(calls, ["/api/auth/status?include=inventory"]);
+  const second = await app.getProfile("inventory");
+  assert.equal((await app.getInventory(second))[0]._id, "shirt");
+  assert.deepEqual(calls, ["/api/auth/status?include=inventory", "/api/auth/status"]);
+  await assert.rejects(app.getInventory(first), /Session changed/);
+  app.clearDataCache();
+  await assert.rejects(app.getInventory(second), /Session changed/);
+});
+
+test("an older API can return just a profile and the client fetches the missing collection", async () => {
+  const calls = [];
+  const app = browser(async url => {
+    calls.push(url);
+    return url.startsWith("/api/auth/status") ? response({ _id: "a" }) : response({ outfits: [{ _id: "look" }] });
+  });
+  const profile = await app.getProfile("outfits");
+  assert.equal((await app.getOutfits(profile))[0]._id, "look");
+  assert.deepEqual(calls, ["/api/auth/status?include=outfits", "/api/outfits"]);
+});
+
+test("late combined responses cannot restore a previous account", async () => {
+  const first = deferred();
+  const app = browser(async () => first.promise);
+  const request = app.getProfile("inventory");
+  app.clearDataCache();
+  first.resolve(response({ _id: "previous", inventory: [{ _id: "private" }] }));
+  await assert.rejects(request, /Session changed/);
+  assert.equal(app.session.size, 0);
+});
+
+test("a batch updates the closet and saved outfits for just the confirmed removals", async () => {
+  const items = ["first", "second", "third"].map(_id => ({ _id }));
+  const app = browser(async url => {
+    if (url === "/api/auth/status") return response({ _id: "owner" });
+    if (url === "/api/outfits") return response({ outfits: [{ clothingItems: items }, { clothingItems: ["first", "third"] }] });
+    return response({ items });
+  });
+  await Promise.all([app.getInventory(), app.getOutfits()]);
+  app.removeInventoryItems(new Set(["first", "second"]));
+  assert.deepEqual(await app.getInventory(), [items[2]]);
+  const outfits = await app.getOutfits();
+  assert.deepEqual(outfits[0].clothingItems, [items[2]]);
+  assert.deepEqual(outfits[1].clothingItems, ["third"]);
+});
 
 test("all browser writes include the CSRF request header without breaking multipart bodies", async () => {
   const calls = [];

@@ -17,6 +17,7 @@ export function createModelDoubles() {
   }
 
   function includesId(values, value) {
+    if (value?.$in) return value.$in.some(id => includesId(values, id));
     const targetId = asId(value);
     return values.some((entry) => asId(entry) === targetId);
   }
@@ -102,9 +103,8 @@ export function createModelDoubles() {
       );
     }
     if (update.$pull?.inventory) {
-      user.inventory = user.inventory.filter(
-        (id) => asId(id) !== asId(update.$pull.inventory),
-      );
+      const ids = new Set((update.$pull.inventory.$in ?? [update.$pull.inventory]).map(asId));
+      user.inventory = user.inventory.filter(id => !ids.has(asId(id)));
     }
     if (update.$pull?.outfits) {
       user.outfits = user.outfits.filter(
@@ -184,7 +184,7 @@ export function createModelDoubles() {
       users.delete(asId(id));
       return user;
     });
-    replace(User, "findOneAndUpdate", async (query, update) => {
+    replace(User, "findOneAndUpdate", async (query, update, options) => {
       const user = users.get(asId(query._id));
       if (!user) return null;
       if (query.password && user.password !== query.password) return null;
@@ -195,9 +195,10 @@ export function createModelDoubles() {
         && !(user.deletionStartedAt < query.$or[1].deletionStartedAt.$lt)) return null;
       if (query.inventory && !includesId(user.inventory, query.inventory)) return null;
       if (query.outfits && !includesId(user.outfits, query.outfits)) return null;
+      const before = options?.returnDocument === "before" ? plain(user) : null;
       applyUserUpdate(user, update);
       users.set(asId(user), user);
-      return user;
+      return before ?? user;
     });
     replace(ClothingItem.prototype, "save", async function saveClothingItem() {
       clothingItems.set(asId(this), this);
@@ -251,9 +252,8 @@ export function createModelDoubles() {
       for (const outfit of outfits.values()) {
         if (!matchingIds.has(asId(outfit))) continue;
         if (update.$pull?.clothingItems) {
-          outfit.clothingItems = outfit.clothingItems.filter(
-            (id) => asId(id) !== asId(update.$pull.clothingItems),
-          );
+          const ids = new Set(update.$pull.clothingItems.$in.map(asId));
+          outfit.clothingItems = outfit.clothingItems.filter(id => !ids.has(asId(id)));
           modifiedCount += 1;
         }
       }

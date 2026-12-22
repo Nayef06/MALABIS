@@ -34,10 +34,11 @@ if (!isTest) {
     );
   }
 
+  // Optional cache connection retries must not hold up a cold page load.
+  void initializeRedis();
   await mongoose.connect(process.env.MONGODB_URI);
   await RequestBudget.init();
   console.log("Connected to MongoDB");
-  await initializeRedis();
 }
 
 const defaultOrigins = [

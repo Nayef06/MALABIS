@@ -9,13 +9,19 @@ passport.serializeUser((user, done) => {
   done(null, { id: user.id, version: user.sessionVersion ?? 0, issuedAt: Date.now() });
 });
 
-passport.deserializeUser(async (session, done) => {
+passport.deserializeUser(async (req, session, done) => {
   try {
     if (!session || typeof session !== "object" || !Number.isFinite(session.issuedAt)
       || session.issuedAt > Date.now() || Date.now() - session.issuedAt >= SESSION_MAX_AGE_MS) {
       return done(null, false);
     }
-    const findUser = await User.findById(session.id);
+    // Most requests need only identity and revocation state. Only creation
+    // routes check collection capacity, and sensitive actions need the hash.
+    const fields = { username: 1, displayName: 1, sessionVersion: 1 };
+    if (req.method === "POST" && /^\/api\/clothing\/?$/i.test(req.path)) fields.inventory = 1;
+    if (req.method === "POST" && /^\/api\/outfits\/?$/i.test(req.path)) fields.outfits = 1;
+    if (/^\/api\/auth\//i.test(req.path) && ["POST", "DELETE"].includes(req.method)) fields.password = 1;
+    const findUser = await User.findById(session.id).select(fields).lean();
     done(null, findUser && (findUser.sessionVersion ?? 0) === session.version ? findUser : false);
   } catch (error) {
     done(error, null);

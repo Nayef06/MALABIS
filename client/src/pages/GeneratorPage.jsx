@@ -1,3 +1,4 @@
+import { previewUrl } from '../starterClothing.mjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import OutfitCreator from '../components/OutfitCreator';
@@ -36,12 +37,12 @@ export default function GeneratorPage() {
 
   useEffect(() => {
     let active = true;
-    getInventory()
+    getInventory(profile)
       .then((inventory) => { if (active) setInventory(inventory); })
       .catch(() => { if (active) setToast({ show: true, type: 'error', message: 'Could not load your clothes. Try refreshing the page.' }); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [profile]);
   useEffect(() => {
     if (!toast.show) return;
     const id = setTimeout(() => setToast((current) => ({ ...current, show: false })), 2300);
@@ -175,7 +176,7 @@ export default function GeneratorPage() {
         {items.length > 0 && <ul className="piece-ribbon" aria-label="Items in this outfit">{items.map((item) => {
           const isLocked = locked.includes(item._id);
           return <li className={isLocked ? 'is-locked' : ''} key={item._id}>
-            <img src={item.imageLink} alt="" draggable="false"/>
+            <img src={previewUrl(item.imageLink)} decoding="async" loading="lazy" alt="" draggable="false"/>
             <span className="piece-ribbon__name">{item.name}</span>
             <button type="button" onClick={() => toggleLock(item._id)} title={isLocked ? 'Unlock item' : 'Keep in the next outfit'} aria-label={`${isLocked ? 'Unlock' : 'Lock'} ${item.name}`} aria-pressed={isLocked} disabled={generating || saving}><Icon name={isLocked ? 'lock' : 'unlock'} size={16}/></button>
             <button type="button" className="piece-ribbon__exclude" id={`exclude-${item._id}`} onClick={() => excludeFromPreview(item)} title="Exclude from generated outfits" aria-label={`Exclude ${item.name} from generated outfits`} disabled={generating || saving}><Icon name="exclude" size={15}/>Exclude</button>

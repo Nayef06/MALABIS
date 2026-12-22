@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { checkSchema } from "express-validator";
 import { getUserInventory } from "../services/userData.mjs";
-import { generatorValidationSchema } from "../utils/validationSchemas.mjs";
+import { generatorValidationSchema, validateInventoryIds } from "../utils/validationSchemas.mjs";
 import {
   asyncHandler,
   requireAuthentication,
@@ -83,6 +83,7 @@ export function generateOutfit(
 router.post(
   "/api/generator/generate",
   requireAuthentication,
+  validateInventoryIds("excludedItems", { optional: true }),
   checkSchema(generatorValidationSchema),
   validateRequest,
   asyncHandler(async (req, res) => {

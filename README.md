@@ -165,7 +165,7 @@ The health endpoint returns MongoDB connectivity and Redis status. It responds w
 - `POST /api/auth/signup`
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
-- `GET /api/auth/status`
+- `GET /api/auth/status` returns the verified profile. Pass `?include=inventory` or `?include=outfits` to fetch the first collection with it.
 - `POST /api/auth/update-profile`
 - `DELETE /api/auth/account` requires the `currentPassword` field in the JSON body and returns `204` on success.
 
@@ -178,6 +178,7 @@ The health endpoint returns MongoDB connectivity and Redis status. It responds w
 - `PATCH /api/clothing/:id/name` accepts a JSON `name` field and returns the updated item.
 - `PATCH /api/clothing/:id/favorite`
 - `DELETE /api/clothing/:id`
+- `DELETE /api/clothing` accepts a JSON `itemIds` array of 1–500 IDs and returns `removedIds`. Only pieces in the signed-in user's closet are removed. The API returns 403 if none match.
 
 The add-piece picker accepts multiple photos and opens a separate popup for each piece's name, type, color, and cutout choice. Saving or canceling a piece advances to the next photo; canceling a piece does not upload it. Each saved piece sends one multipart request to `POST /api/clothing` with `image`, `name`, `type`, `color`, and optional `removeBackground`. A failed save keeps the current popup and its details available for retry. Metadata is validated before the image is uploaded. If saving the item or attaching it to the inventory fails, the server removes the image from Cloudinary; failed provider cleanup keeps the image ID tracked for account deletion to retry. JSON item creation with `imageLink` and the standalone `/api/clothing/upload` endpoint remain supported.
 
@@ -212,6 +213,7 @@ npm run dev       # Start the Vite development server
 npm run build     # Create a production build in dist/
 npm run preview   # Preview the production build
 npm run lint      # Run ESLint
+npm run benchmark # Measure the production build in local Chrome
 ```
 
 ### Server (`server/`)
@@ -221,6 +223,7 @@ npm run dev            # Start the API with nodemon
 npm start              # Start the API with Node.js
 npm test               # Run API, utility, and client security tests serially
 npm run test:coverage  # Run the same tests with coverage
+npm run benchmark      # Measure the API with local MongoDB and Redis
 ```
 
 Tests in `server/test/` are grouped by area. Shared fixtures and the in-memory
@@ -229,9 +232,13 @@ stores and request budgets. MongoDB, Redis, and Cloudinary are not required.
 To run one area from `server/`, use `node --test test/auth.test.mjs` (or another
 `*.test.mjs` file).
 
+See [performance measurements](PERFORMANCE.md) for the test conditions and comparison commands.
+
 ## Deployment
 
 The repository includes separate Vercel configurations in `client/vercel.json` and `server/vercel.json`.
+
+Deploy the API before the client to enable batch removal. The client build renders the public homepage into `dist/index.html` and uses `dist/app.html` for other routes. Vite generates WebP previews for the starter catalog during development and builds. Original PNGs remain available for exports.
 
 1. Create a Vercel project with `client` as its root directory and a second project with `server` as its root.
 2. Use HTTPS addresses on the same site, such as `https://malabis.io` and `https://api.malabis.io`, so the browser sends the API's `Secure`, `SameSite=Lax` session cookie.

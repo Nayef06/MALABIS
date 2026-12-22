@@ -90,6 +90,7 @@ test("multipart and generator workloads reject excessive fields and array sizes"
   for (const json of [
     { selectedTypes: Array(1000).fill("shirt") },
     { selectedTypes: ["shirt"], lockedItems: Array(1000).fill("000000000000000000000000") },
+    { selectedTypes: ["shirt"], excludedItems: Array(501).fill("000000000000000000000000") },
   ]) {
     assert.equal((await request("/api/generator/generate", { method: "POST", cookie, json })).status, 400);
   }

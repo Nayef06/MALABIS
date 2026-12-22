@@ -1,3 +1,4 @@
+import { previewUrl } from '../starterClothing.mjs';
 import React from 'react';
 import { Icon } from './Icons';
 import './OutfitCanvas.css';
@@ -39,7 +40,7 @@ export default function OutfitCanvas({ pieces, emptyCopy = 'Select an item to st
     <div className={`outfit-canvas-wrap ${className}`}>
       <div className="outfit-canvas">
         {pieces.length === 0 && <div className="outfit-canvas__empty"><Icon name="hanger" size={32}/><span>{emptyCopy}</span></div>}
-        {pieces.map((piece) => <div key={piece.key} className="canvas-piece" style={{ left: `${piece.x}%`, top: `${piece.y}%`, zIndex: piece.z, transform: `translate(-50%,-50%) scale(${piece.scale})` }}><img src={piece.item.imageLink} alt={piece.item.name} draggable="false"/></div>)}
+        {pieces.map((piece) => <div key={piece.key} className="canvas-piece" style={{ left: `${piece.x}%`, top: `${piece.y}%`, zIndex: piece.z, transform: `translate(-50%,-50%) scale(${piece.scale})` }}><img src={previewUrl(piece.item.imageLink)} decoding="async" loading="lazy" alt={piece.item.name} draggable="false"/></div>)}
       </div>
     </div>
   );

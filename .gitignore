@@ -1,5 +1,6 @@
 node_modules/
 dist/
+client/public/images/previews/
 .env
 .env.local
 todo.md

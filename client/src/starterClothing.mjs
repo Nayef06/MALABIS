@@ -77,3 +77,9 @@ export const defaultClothingItems = Object.fromEntries(
     })),
   ]),
 );
+
+export function previewUrl(src) {
+  return src?.startsWith('/images/default-clothing/') && src.endsWith('.png')
+    ? src.replace('/default-clothing/', '/previews/').replace(/\.png$/, '.webp')
+    : src;
+}

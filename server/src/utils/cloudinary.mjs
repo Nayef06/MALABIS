@@ -1,5 +1,4 @@
 import { v2 as cloudinary } from "cloudinary";
-import sharp from "sharp";
 
 const MAX_CLOUDINARY_UPLOAD_BYTES = 10 * 1024 * 1024;
 // Even a full-colour RGBA PNG at this size stays below the 10 MiB upload limit.
@@ -24,6 +23,7 @@ function configureCloudinary() {
 export const uploadToCloudinary = async (file, removeBackground = true) => {
   try {
     configureCloudinary();
+    const { default: sharp } = await import("sharp");
     const processedImageBuffer = await sharp(file.buffer, { limitInputPixels: 50_000_000 })
       .autoOrient()
       .resize({

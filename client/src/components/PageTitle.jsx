@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { policies } from '../pages/legalPolicies';
 
 const pageTitles = {
   '/login': 'Log in',
@@ -10,10 +9,10 @@ const pageTitles = {
   '/clothes': 'My closet',
   '/outfits': 'My outfits',
   '/generator': 'Create an outfit',
-  '/terms': policies.terms.title,
-  '/privacy': policies.privacy.title,
-  '/cookies': policies.cookies.title,
-  '/cookie-policy': policies.cookies.title,
+  '/terms': 'Terms of Service',
+  '/privacy': 'Privacy Policy',
+  '/cookies': 'Cookie Policy',
+  '/cookie-policy': 'Cookie Policy',
   '/cookie-settings': 'Cookie settings',
 };
 

@@ -1,3 +1,4 @@
+import { previewUrl } from '../starterClothing.mjs';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icons';
@@ -77,7 +78,7 @@ export default function ExclusionPicker({ inventory, excluded, excludedCount, on
               <label className="exclusion-card" key={item._id}>
                 <input type="checkbox" checked={excluded.has(item._id)} onChange={(event) => changeItem(event, item._id)} aria-label={`Exclude ${item.name}`}/>
                 <span className="exclusion-card__photo">
-                  {item.imageLink ? <img src={item.imageLink} alt="" loading="lazy" draggable="false"/> : <Icon name={item.type} size={38}/>}
+                  {item.imageLink ? <img src={previewUrl(item.imageLink)} decoding="async" alt="" loading="lazy" draggable="false"/> : <Icon name={item.type} size={38}/>}
                   <span className="exclusion-card__check"><Icon name="check" size={13}/></span>
                 </span>
                 <span className="exclusion-card__name">{item.name}</span>
