@@ -1,0 +1,12 @@
+.card-menu { position: relative; }
+.card-menu__button { display: grid; place-items: center; padding: 0; border-radius: 50%; background: none; cursor: pointer; transition: background .2s, color .2s; }
+.card-menu__button:hover, .card-menu__button[aria-expanded="true"] { background: #eee7dd; }
+.card-menu__panel { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #faf7f1; box-shadow: var(--shadow-paper); scroll-margin: 94px 8px 10px; }
+@media (max-width: 760px) {
+  .card-menu__panel { scroll-margin-block: 10px calc(var(--mobile-nav-offset) + 10px); }
+}
+.card-menu__panel button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-radius: 7px; background: none; text-align: left; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.card-menu__panel .card-menu__delete { color: var(--danger); }
+.card-menu__panel button:hover:not(:disabled) { background: var(--accent-soft); }
+.card-menu__panel button:disabled { opacity: .45; cursor: not-allowed; }
+.card-menu__panel small { display: block; padding: 0 12px 8px; color: var(--ink-soft); font-size: .68rem; }

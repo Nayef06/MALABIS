@@ -10,6 +10,8 @@ const base = {
 
 // These paths are immutable. Share them across every garment and look.
 const paths = {
+  expand: <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>,
+  sliders: <><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></>,
   hanger: <g transform="translate(0 5)"><path d="M5 10.5 12 6l7 4.5"/><path d="M12 6c-1.8-1.1-.5-3.3 1-3.3 1.2 0 1.8.7 1.8 1.6"/><path d="M4 11.3h16"/></g>,
   sparkle: <><path d="M12 2c.5 5 2.5 7 7 7-4.5.1-6.5 2.2-7 7-.5-4.8-2.5-6.9-7-7 4.5 0 6.5-2 7-7Z"/><path d="M19 16.5c.2 1.7.9 2.4 2.5 2.5-1.6.1-2.3.8-2.5 2.5-.2-1.7-.9-2.4-2.5-2.5 1.6-.1 2.3-.8 2.5-2.5Z"/></>,
   heart: <path d="M20.8 5.8c-1.8-3-6.2-2.6-8.8.8-2.6-3.4-7-3.8-8.8-.8C.6 10.3 6.5 15.4 12 20c5.5-4.6 11.4-9.7 8.8-14.2Z"/>,

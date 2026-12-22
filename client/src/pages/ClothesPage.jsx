@@ -1,6 +1,7 @@
 import { previewUrl } from '../starterClothing.mjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
+import CardMenu from '../components/CardMenu';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog, EmptyState, Modal, Toast } from '../components/UI';
 import { ClosetSkeleton } from '../components/LoadingSkeletons';
@@ -21,7 +22,7 @@ const COLORS = [
 ];
 const TINTS = { red:'#ead1cc',orange:'#edd6c3',yellow:'#efe5bd',green:'#dce3d1',blue:'#d9e5e9',purple:'#e4dce6',brown:'#dfd0c5',black:'#d6d1cc',gray:'#e4e2dd',white:'#f6f2e9' };
 
-function Garment({ item, onFavorite, onDelete, selecting, selected, onSelect, deleting }) {
+function Garment({ item, onFavorite, onRename, onDelete, selecting, selected, onSelect, deleting }) {
   const canDelete = !item.isFavorited;
   return (
     <article className={`garment ${selected ? 'is-selected' : ''}`} data-reorder-id={item._id}>
@@ -32,13 +33,66 @@ function Garment({ item, onFavorite, onDelete, selecting, selected, onSelect, de
         </label>}
       </div>
       <footer className="garment__caption">
-        <div><h3>{item.name || 'Unnamed item'}</h3><span>{item.color || 'No color set'}</span></div>
+        <div><h3 title={item.name}>{item.name || 'Unnamed item'}</h3><span>{item.color || 'No color set'}</span></div>
         <div className="garment__actions">
           <button type="button" className={`heart-button ${item.isFavorited ? 'is-loved' : ''}`} onClick={() => onFavorite(item)} disabled={selecting || deleting} aria-label={item.isFavorited ? `Unfavorite ${item.name}` : `Favorite ${item.name}`}><Icon name="heart" size={18}/></button>
-          {!selecting && <button type="button" className="garment__delete" onClick={() => canDelete && onDelete([item._id])} disabled={!canDelete || deleting} title={canDelete ? 'Remove from closet' : 'Unfavorite before removing'} aria-label={`Remove ${item.name}`}><Icon name="trash" size={16}/></button>}
+          {!selecting && <CardMenu label={`Actions for ${item.name || 'Unnamed item'}`} noun="item"
+            isFavorited={item.isFavorited} disabled={deleting} onRename={() => onRename(item)} onDelete={() => onDelete([item._id])}/>}
         </div>
       </footer>
     </article>
+  );
+}
+
+function RenameItem({ item, onClose }) {
+  const [draft, setDraft] = useState(item.name || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const inputRef = useRef(null);
+  const name = draft.trim();
+
+  useEffect(() => {
+    const trigger = document.activeElement;
+    inputRef.current.focus();
+    inputRef.current.select();
+    return () => trigger?.focus();
+  }, []);
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (!name || saving) return;
+    if (name === item.name) return onClose();
+    setSaving(true);
+    setError('');
+    try {
+      const response = await apiFetch(`/api/clothing/${item._id}/name`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+      });
+      if (!response.ok) throw new Error();
+      const { item: updated } = await response.json();
+      updateInventoryItem(item._id, { name: updated.name });
+      onClose();
+    } catch {
+      setSaving(false);
+      setError('Could not save the name. Try again.');
+    }
+  };
+
+  return (
+    <Modal open onClose={() => { if (!saving) onClose(); }} closeDisabled={saving} eyebrow="My closet" title="Rename item" className="confirm-sheet">
+      <form className="confirm-sheet__body" onSubmit={save} aria-busy={saving}>
+        <div className="field">
+          <label htmlFor="rename-item">Item name</label>
+          <input ref={inputRef} className="input" id="rename-item" value={draft} maxLength={100} required disabled={saving}
+            onChange={(event) => { setDraft(event.target.value); setError(''); }}/>
+          {error && <div className="form-error" role="alert">{error}</div>}
+        </div>
+        <div className="button-row">
+          <button type="button" className="button button--quiet" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="submit" className="button button--rose" disabled={saving || !name}>{saving ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -141,13 +195,14 @@ export default function ClothesPage({ active }) {
   const { data: items, loading, failed } = useWardrobeCollection('inventory', active);
   const error = failed ? 'Could not load your clothes. Try refreshing the page.' : '';
   const [filter,setFilter] = useState('all'); const [addOpen,setAddOpen] = useState(false); const [confirmIds,setConfirmIds] = useState(null);
+  const [renameItem, setRenameItem] = useState(null);
   const [selecting,setSelecting] = useState(false); const [selectedIds,setSelectedIds] = useState(new Set()); const [deleting,setDeleting] = useState(false);
   const selectionRef = useRef(null);
   const { containerRef: railsRef, capture: captureReorder } = useAnimatedReorder();
   const [selectionHeight,setSelectionHeight] = useState(0);
   const [toast,setToast] = useState({ show:false, message:'', type:'success' });
   useEffect(() => {
-    if (!active) { setAddOpen(false); setConfirmIds(null); }
+    if (!active) { setAddOpen(false); setConfirmIds(null); setRenameItem(null); }
   }, [active]);
   useEffect(() => { if (!toast.show) return; const id=setTimeout(() => setToast((t)=>({...t,show:false})),2200); return () => clearTimeout(id); }, [toast.show]);
   useEffect(() => {
@@ -230,7 +285,8 @@ export default function ClothesPage({ active }) {
         <div className="closet-selection__summary"><strong role="status">{selectedItems.length} selected</strong><span>Remove items from favorites before deleting them.</span><button type="button" className="icon-button closet-selection__cancel" onClick={toggleSelection} disabled={deleting} aria-label="Cancel selection"><Icon name="close" size={18}/></button></div>
         <div className="button-row"><button type="button" className="button button--quiet closet-selection__all" onClick={() => setSelectedIds(new Set(allSelected ? [] : selectableItems.map((item) => item._id)))} disabled={!selectableItems.length || deleting}>{allSelected ? 'Deselect all' : 'Select all'}</button><button type="button" className="button button--danger" onClick={() => setConfirmIds(selectedItems.map((item) => item._id))} disabled={!selectedItems.length || deleting}><Icon name="trash" size={16}/><span>{deleting ? 'Deleting…' : <>Delete <span className="closet-selection__delete-detail">selected </span>({selectedItems.length})</>}</span></button></div>
       </div>}
-      {loading ? <ClosetSkeleton/> : error ? <EmptyState title="Could not load clothes" copy={error}/> : grouped.length===0 ? <EmptyState title={filter==='favorites'?'No favorites yet':'No clothes yet'} copy={filter==='favorites'?'Select the heart on an item to add it to favorites.':'Upload a photo to add your first item.'} action={filter==='all'?()=>setAddOpen(true):()=>changeFilter('all')} actionLabel={filter==='all'?'Add item':'View all items'}/> : <div className="closet-rails" ref={railsRef}>{grouped.map((group)=><section className="closet-rail" key={group.id}><header><div><Icon name={group.id} size={19}/><h2>{group.label}</h2></div><span>{group.items.length} {group.items.length===1?'item':'items'}</span></header><div className="closet-rail__rod"/><div className="closet-rail__items">{group.items.sort((a,b)=>Number(!!b.isFavorited)-Number(!!a.isFavorited)).map((item)=><Garment key={item._id} item={item} onFavorite={favorite} onDelete={setConfirmIds} selecting={selecting} selected={!item.isFavorited && selectedIds.has(item._id)} onSelect={select} deleting={deleting}/>)}</div></section>)}</div>}
+      {loading ? <ClosetSkeleton/> : error ? <EmptyState title="Could not load clothes" copy={error}/> : grouped.length===0 ? <EmptyState title={filter==='favorites'?'No favorites yet':'No clothes yet'} copy={filter==='favorites'?'Select the heart on an item to add it to favorites.':'Upload a photo to add your first item.'} action={filter==='all'?()=>setAddOpen(true):()=>changeFilter('all')} actionLabel={filter==='all'?'Add item':'View all items'}/> : <div className="closet-rails" ref={railsRef}>{grouped.map((group)=><section className="closet-rail" key={group.id}><header><div><Icon name={group.id} size={19}/><h2>{group.label}</h2></div><span>{group.items.length} {group.items.length===1?'item':'items'}</span></header><div className="closet-rail__rod"/><div className="closet-rail__items">{group.items.sort((a,b)=>Number(!!b.isFavorited)-Number(!!a.isFavorited)).map((item)=><Garment key={item._id} item={item} onFavorite={favorite} onRename={setRenameItem} onDelete={setConfirmIds} selecting={selecting} selected={!item.isFavorited && selectedIds.has(item._id)} onSelect={select} deleting={deleting}/>)}</div></section>)}</div>}
+      {renameItem && <RenameItem item={renameItem} onClose={() => setRenameItem(null)}/>}
       {addOpen && <AddPieces onClose={()=>setAddOpen(false)} onAdded={add}/>}<ConfirmDialog open={!!confirmIds} onClose={()=>setConfirmIds(null)} onConfirm={remove} noun="item" count={confirmIds?.length || 1} pending={deleting}/>
     </div>
   );

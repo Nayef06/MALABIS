@@ -80,12 +80,21 @@ export function addInventoryItem(item) {
 }
 
 export function updateInventoryItem(itemId, changes) {
-  update('outfits', outfits => outfits.map(outfit => ({
+  const syncOutfits = () => update('outfits', outfits => outfits.map(outfit => ({
     ...outfit,
     clothingItems: (outfit.clothingItems || []).map(item => (
       item?._id === itemId ? { ...item, ...changes } : item
     )),
   })));
+  // A read started before the edit can still return the previous item name.
+  if (pending.outfits) {
+    const startedAt = generation;
+    pending.outfits.then(() => {
+      if (startedAt === generation) syncOutfits();
+    }, () => {});
+  } else {
+    syncOutfits();
+  }
   return update('inventory', items => items.map(item => (
     item._id === itemId ? { ...item, ...changes } : item
   )));

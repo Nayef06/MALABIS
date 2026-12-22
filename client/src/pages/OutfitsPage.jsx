@@ -2,10 +2,11 @@ import { previewUrl } from '../starterClothing.mjs';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
 import OutfitCanvas, { placeItems } from '../components/OutfitCanvas';
-import OutfitCreator from '../components/OutfitCreator';
+import OutfitCreator, { EmptyCloset } from '../components/OutfitCreator';
+import CardMenu from '../components/CardMenu';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog, EmptyState, Modal, Toast } from '../components/UI';
-import { BuilderSkeleton, OutfitCreatorSkeleton, OutfitsSkeleton } from '../components/LoadingSkeletons';
+import { BuilderSkeleton, OutfitsSkeleton } from '../components/LoadingSkeletons';
 import { apiFetch } from '../api';
 import { exportOutfit } from '../exportOutfit';
 import { addOutfit, removeOutfit, updateOutfit } from '../dataCache';
@@ -13,26 +14,52 @@ import { useAnimatedReorder } from '../hooks/useAnimatedReorder';
 import './OutfitsPage.css';
 
 const TYPES = [ ['all','All'],['shirt','Tops'],['pants','Bottoms'],['jacket','Outerwear'],['shoes','Shoes'],['hat','Hats'],['accessory','Accessories'] ];
+const MAX_PIECES = 20;
 
-function Builder({ open,onClose,onSaved }) {
-  const { data: inventory, loading, failed } = useWardrobeCollection('inventory', open);
+function Builder({ onClose, onSaved }) {
+  const { data: inventory, loading, failed } = useWardrobeCollection('inventory');
   const [filter, setFilter] = useState('all');
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const builderRef = useRef(null);
+  const searchButton = useRef(null);
   const [items, setItems] = useState([]);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!open) return;
-    setItems([]); setName(''); setFilter('all'); setError('');
-  }, [open]);
-  useEffect(() => {
-    if (failed) setError('Could not load your clothes. Try again.');
-  }, [failed]);
-  const visible = inventory.filter((item) => filter === 'all' || item.type === filter);
+    // On mobile the keyboard can cover the bottom of the layout viewport.
+    const viewport = window.visualViewport;
+    if (!viewport || !builderRef.current) return;
+    const sheet = builderRef.current.closest('.builder-sheet');
+    const resize = () => {
+      if (viewport.scale !== 1) return;
+      sheet.style.setProperty('--visible-height', `${viewport.height}px`);
+      sheet.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
+    };
+    resize();
+    viewport.addEventListener('resize', resize);
+    viewport.addEventListener('scroll', resize);
+    return () => {
+      viewport.removeEventListener('resize', resize);
+      viewport.removeEventListener('scroll', resize);
+    };
+  }, []);
+  const search = query.trim().toLowerCase();
+  const visible = selectedOnly ? items : inventory.filter(item =>
+    (filter === 'all' || item.type === filter) && `${item.name} ${item.color} ${item.type}`.toLowerCase().includes(search));
   const selectedIds = useMemo(() => new Set(items.map((item) => item._id)), [items]);
-  const togglePiece = (item) => setItems((current) => current.some((piece) => piece._id === item._id)
-    ? current.filter((piece) => piece._id !== item._id)
-    : [...current, item]);
+  const togglePiece = (item) => {
+    setError('');
+    if (selectedOnly && items.length === 1) setSelectedOnly(false);
+    setItems(selectedIds.has(item._id) ? items.filter(piece => piece._id !== item._id) : [...items, item]);
+  };
+  const closeSearch = () => {
+    setQuery('');
+    setSearching(false);
+    requestAnimationFrame(() => searchButton.current?.focus());
+  };
   const save = async () => {
     if (!items.length || saving) return;
     setSaving(true); setError('');
@@ -50,25 +77,47 @@ function Builder({ open,onClose,onSaved }) {
       setSaving(false);
     }
   };
-  return <Modal open={open} onClose={onClose} eyebrow="My outfits" title="Create an outfit" className="builder-sheet">
-    <div className="builder">
+  return <Modal open onClose={() => { if (!saving) onClose(); }} closeDisabled={saving} eyebrow="My outfits" title="Create an outfit" className="builder-sheet">
+    {!loading && !inventory.length ? <EmptyCloset failed={failed}/> : <div className="builder" ref={builderRef}>
       <aside className="builder-closet" aria-busy={loading}>
-        <div className="builder-closet__heading"><h3>Your clothes</h3><span>{items.length} selected</span></div>
+        <div className="builder-closet__heading">
+          {searching ? <>
+            <input className="input" type="search" aria-label="Search closet" placeholder="Search by name or color" autoFocus
+              value={query} onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); } }}/>
+            <button type="button" aria-label="Close search" onClick={closeSearch}><Icon name="close"/></button>
+          </> : <>
+            <button type="button" aria-pressed={!selectedOnly} onClick={() => setSelectedOnly(false)}>Your closet</button>
+            <button type="button" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(true)} disabled={!items.length}>Selected ({items.length})</button>
+            <button type="button" ref={searchButton} aria-label="Search closet" onClick={() => { setSelectedOnly(false); setSearching(true); }}><Icon name="search"/></button>
+          </>}
+        </div>
         <p className="builder-closet__copy">Select an item to add it. Select it again to remove it.</p>
-        <div className="builder-filters" aria-label="Clothing categories">{TYPES.map(([id,label])=><button type="button" key={id} className={filter===id?'is-active':''} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}</div>
-        <div className="builder-garments">{loading ? <BuilderSkeleton/> : visible.length ? visible.map((item) => {
-          const selected = selectedIds.has(item._id);
-          return <button className={`builder-garment ${selected ? 'is-selected' : ''}`} type="button" key={item._id} onClick={() => togglePiece(item)} aria-pressed={selected} aria-label={`${selected ? 'Remove' : 'Add'} ${item.name} ${selected ? 'from' : 'to'} outfit`} disabled={saving}>
-            <img src={previewUrl(item.imageLink)} decoding="async" loading="lazy" alt="" draggable="false"/>
-            <span>{item.name}</span>
-            <span className="builder-garment__check"><Icon name={selected ? 'check' : 'plus'} size={15}/></span>
-          </button>;
-        }) : <p className="builder-message">No items in this category.</p>}</div>
+        <div className="builder-filters" role="group" aria-label="Clothing categories" hidden={selectedOnly}>
+          {TYPES.map(([id,label]) => <button type="button" key={id} className={filter === id ? 'is-active' : ''} aria-pressed={filter === id}
+            onClick={event => { setFilter(id); event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}>{label}</button>)}
+        </div>
+        <div className="builder-garments" key={selectedOnly ? 'selected' : filter + search}>
+          {loading && <BuilderSkeleton/>}
+          {!loading && !visible.length && <p className="builder-message" role="status">{search ? 'No matching items.' : 'No items in this category.'}</p>}
+          {visible.map(item => {
+            const selected = selectedIds.has(item._id);
+            return <button className={`builder-garment ${selected ? 'is-selected' : ''}`} type="button" key={item._id}
+              onClick={() => togglePiece(item)} aria-pressed={selected} disabled={saving || (!selected && items.length >= MAX_PIECES)}
+              aria-label={`${selected ? 'Remove' : 'Add'} ${item.name} ${selected ? 'from' : 'to'} outfit`}>
+              <img src={previewUrl(item.imageLink)} decoding="async" loading="lazy" alt="" draggable="false"/>
+              <span>{item.name}</span>
+              <span className="builder-garment__check"><Icon name={selectedOnly ? 'close' : selected ? 'check' : 'plus'} size={15}/></span>
+            </button>;
+          })}
+        </div>
       </aside>
       <section className="builder-table">
-        {loading ? <OutfitCreatorSkeleton/> : <OutfitCreator items={items} name={name} onNameChange={setName} onSave={save} saving={saving} error={error} placeholder="Weekend outfit"/>}
+        <OutfitCreator items={items} name={name} onNameChange={setName} onSave={save} saving={saving} expandable
+          error={error || (items.length >= MAX_PIECES ? '20 item limit reached. Remove an item to add another.' : '')}
+          emptyCopy={loading ? 'Loading your closet…' : 'Pick a piece to start your outfit.'} placeholder="Outfit name"/>
       </section>
-    </div>
+    </div>}
   </Modal>;
 }
 
@@ -76,28 +125,16 @@ function Look({ outfit,index,onFavorite,onDelete,onRename }) {
   const pieces=useMemo(()=>placeItems(outfit.clothingItems||[]),[outfit.clothingItems]);
   const [exporting,setExporting]=useState(false);
   const [exportError,setExportError]=useState('');
-  const [menuOpen,setMenuOpen]=useState(false);
   const [editingName,setEditingName]=useState(false);
   const [nameDraft,setNameDraft]=useState('');
   const [savingName,setSavingName]=useState(false);
   const [nameError,setNameError]=useState('');
   const editButtonRef=useRef(null);
   const nameInputRef=useRef(null);
-  const menuRef=useRef(null);
-  const menuButtonRef=useRef(null);
-  const menuId=useId();
   const nameErrorId=useId();
   useEffect(()=>{
     if(editingName){nameInputRef.current?.focus();nameInputRef.current?.select()}
   },[editingName]);
-  useEffect(()=>{
-    if(!menuOpen)return;
-    const dismiss=(event)=>{if(!menuRef.current?.contains(event.target))setMenuOpen(false)};
-    const escape=(event)=>{if(event.key==='Escape'){setMenuOpen(false);menuButtonRef.current?.focus()}};
-    document.addEventListener('pointerdown',dismiss);
-    document.addEventListener('keydown',escape);
-    return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',escape)};
-  },[menuOpen]);
   const download=async()=>{
     if(exporting)return;
     setExporting(true);setExportError('');
@@ -124,13 +161,7 @@ function Look({ outfit,index,onFavorite,onDelete,onRename }) {
       <span className="look__badge"><Icon name="hanger" size={22}/>Outfit</span>
       <div className="look__actions">
         <button type="button" className={`look__favorite ${outfit.isFavorited?'is-loved':''}`} onClick={()=>onFavorite(outfit)} aria-label={outfit.isFavorited?'Remove from favorites':'Add to favorites'} aria-pressed={!!outfit.isFavorited}><Icon name="heart" size={24}/></button>
-        <div className="look__menu" ref={menuRef}>
-          <button type="button" ref={menuButtonRef} onClick={()=>setMenuOpen((open)=>!open)} aria-label="Outfit actions" aria-expanded={menuOpen} aria-controls={menuId}><Icon name="more" size={23}/></button>
-          {menuOpen&&<div className="look__menu-panel" id={menuId}>
-            <button type="button" disabled={outfit.isFavorited} onClick={()=>{setMenuOpen(false);onDelete(outfit._id)}}><Icon name="trash" size={18}/>Delete outfit</button>
-            {outfit.isFavorited&&<small>Unfavorite this outfit to delete it.</small>}
-          </div>}
-        </div>
+        <CardMenu label="Outfit actions" noun="outfit" isFavorited={outfit.isFavorited} onDelete={()=>onDelete(outfit._id)}/>
       </div>
     </header>
     <OutfitCanvas pieces={pieces}/>
@@ -202,5 +233,7 @@ export default function OutfitsPage({ active }){
   };
   return <div className="page lookbook-page"><Toast {...toast}/><header className="page-heading lookbook-heading"><div><p className="eyebrow">Saved for later</p><h1>My outfits</h1></div><p className="page-heading__copy">Export a look as an image to keep it on your phone or share it.</p><button className="button button--rose" onClick={()=>setBuilder(true)}><Icon name="plus" size={18}/> Create an outfit</button></header>
     <div className="lookbook-tabs"><button className={filter==='all'?'is-active':''} onClick={()=>setFilter('all')}>All outfits</button><button className={filter==='favorites'?'is-active':''} onClick={()=>setFilter('favorites')}><Icon name="heart" size={15}/> Favorites</button><span>{visible.length} {visible.length===1?'outfit':'outfits'}</span></div>
-    {loading?<OutfitsSkeleton/>:visible.length?<div className="lookbook-grid" ref={gridRef}><button className="new-page" onClick={()=>setBuilder(true)}><span><Icon name="plus" size={27}/></span><strong>Create an outfit</strong><small>Select items from your closet</small></button>{visible.map((outfit,index)=><Look key={outfit._id||index} outfit={outfit} index={index} onFavorite={favorite} onDelete={setConfirmId} onRename={rename}/>)}</div>:<EmptyState title={filter==='favorites'?'No favorite outfits yet':'No saved outfits yet'} copy={filter==='favorites'?'Select the heart on an outfit to add it to favorites.':'Select items from your closet to create your first outfit.'} action={filter==='favorites'?()=>setFilter('all'):()=>setBuilder(true)} actionLabel={filter==='favorites'?'View all outfits':'Create an outfit'}/>}<Builder open={builder} onClose={()=>setBuilder(false)} onSaved={saved}/><ConfirmDialog open={!!confirmId} onClose={()=>setConfirmId(null)} onConfirm={remove} noun="outfit"/></div>
+    {loading?<OutfitsSkeleton/>:visible.length?<div className="lookbook-grid" ref={gridRef}><button className="new-page" onClick={()=>setBuilder(true)}><span><Icon name="plus" size={27}/></span><strong>Create an outfit</strong><small>Select items from your closet</small></button>{visible.map((outfit,index)=><Look key={outfit._id||index} outfit={outfit} index={index} onFavorite={favorite} onDelete={setConfirmId} onRename={rename}/>)}</div>:<EmptyState title={filter==='favorites'?'No favorite outfits yet':'No saved outfits yet'} copy={filter==='favorites'?'Select the heart on an outfit to add it to favorites.':'Select items from your closet to create your first outfit.'} action={filter==='favorites'?()=>setFilter('all'):()=>setBuilder(true)} actionLabel={filter==='favorites'?'View all outfits':'Create an outfit'}/>}
+    {builder && <Builder onClose={() => setBuilder(false)} onSaved={saved}/>}
+    <ConfirmDialog open={!!confirmId} onClose={()=>setConfirmId(null)} onConfirm={remove} noun="outfit"/></div>
 }
