@@ -69,6 +69,31 @@ try {
   await visit('generator', '.shuffle-button');
   await page.locator('.shuffle-button').click();
   await page.waitForSelector('.piece-ribbon__exclude');
+  // Exclusions are accessible directly from a generated outfit, even with Options closed.
+  const exclusions = page.getByRole('dialog', { name: 'Excluded items' });
+  const reviewExcluded = count => page.getByRole('button', { name: `Excluded ${count}`, exact: true }).tap();
+  await page.getByRole('button', { name: 'Exclude Weekend tee from generated outfits' }).tap();
+  await page.getByRole('button', { name: 'Exclude pants from generated outfits' }).tap();
+  await reviewExcluded(2);
+  await exclusions.waitFor();
+  assert.equal(await exclusions.getByRole('button', { name: /^Include / }).count(), 2);
+  await exclusions.getByRole('button', { name: 'Include pants in future outfits' }).tap();
+  await exclusions.getByRole('button', { name: 'Done' }).tap();
+  assert.equal(await page.locator('.exclusion-notice').count(), 0);
+  const nextOutfit = page.waitForRequest('**/api/generator/generate');
+  await page.locator('.shuffle-button').tap();
+  assert.deepEqual((await nextOutfit).postDataJSON().excludedItems, ['0']);
+  await reviewExcluded(1);
+  await exclusions.getByRole('button', { name: 'Include Weekend tee in future outfits' }).tap();
+  await exclusions.getByText('No excluded items').waitFor();
+  await exclusions.getByRole('button', { name: 'Browse all items' }).tap();
+  await page.getByRole('checkbox', { name: 'Exclude Weekend tee' }).check();
+  await page.getByRole('checkbox', { name: 'Exclude pants' }).check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).tap();
+  await reviewExcluded(2);
+  await exclusions.getByRole('button', { name: 'Clear all exclusions' }).tap();
+  await exclusions.getByRole('button', { name: 'Done' }).tap();
+  await page.getByRole('button', { name: 'Excluded 0', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Options', exact: true }).tap();
   await page.locator('.type-list').getByText('Top', { exact: true }).waitFor();
   // A sticky save bar must not cover the reroll action.

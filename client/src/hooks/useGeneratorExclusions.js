@@ -32,6 +32,10 @@ export function useGeneratorExclusions(accountId, inventory) {
     const next = new Set(inventory.filter((item) => current.has(item._id)).map((item) => item._id));
     if (checked) next.add(id);
     else next.delete(id);
+    saveExclusions(next);
+  }
+
+  function saveExclusions(next) {
     setExcluded(next);
     try {
       if (next.size) localStorage.setItem(key, JSON.stringify([...next]));
@@ -42,5 +46,5 @@ export function useGeneratorExclusions(accountId, inventory) {
     }
   }
 
-  return { excluded, setItemExcluded, saveFailed };
+  return { excluded, setItemExcluded, clearExclusions: () => saveExclusions(new Set()), saveFailed };
 }

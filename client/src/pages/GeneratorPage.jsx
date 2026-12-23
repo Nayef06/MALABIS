@@ -23,7 +23,8 @@ const TYPE_OPTIONS = [
 export default function GeneratorPage({ active }) {
   const profile = useOutletContext();
   const { data: inventory, loading, failed } = useWardrobeCollection('inventory', active);
-  const { excluded, setItemExcluded, saveFailed } = useGeneratorExclusions(profile._id, inventory);
+  const { excluded, setItemExcluded, clearExclusions, saveFailed } = useGeneratorExclusions(profile._id, inventory);
+  const [exclusionView, setExclusionView] = useState(null);
   const [selectedTypes, setSelectedTypes] = useState(['shirt', 'pants', 'shoes']);
   const [requestedAccessories, setAccessoryCount] = useState(0);
   const [generatedItems, setItems] = useState([]);
@@ -44,6 +45,9 @@ export default function GeneratorPage({ active }) {
   useEffect(() => {
     if (lastExcluded) undoButton.current?.focus({ preventScroll: true });
   }, [lastExcluded]);
+  useEffect(() => {
+    if (!active) setExclusionView(null);
+  }, [active]);
 
   const items = useMemo(() => {
     const byId = new Map(inventory.map(item => [item._id, item]));
@@ -59,6 +63,7 @@ export default function GeneratorPage({ active }) {
     }
     return { counts, excludedItems };
   }, [inventory, excluded]);
+  const excludedCount = excludedItems.length;
   const maxAccessories = Math.min(5, counts.accessory || 0);
   const accessoryCount = Math.min(requestedAccessories, maxAccessories);
   const availableTypes = selectedTypes.filter((type) => counts[type]);
@@ -132,6 +137,10 @@ export default function GeneratorPage({ active }) {
   const heading = <header className="page-heading create-heading">
     <div><p className="eyebrow">Automatic selection</p><h1>Create an outfit</h1></div>
     <p className="page-heading__copy">Save a look to My outfits to wear it again or export it as an image.</p>
+    {items.length > 0 && !editingOptions && <button type="button" className="button button--quiet create-excluded"
+      aria-haspopup="dialog" disabled={generating || saving} onClick={() => setExclusionView('excluded')}>
+      <Icon name="exclude" size={17}/>Excluded <span>{excludedCount}</span>
+    </button>}
   </header>;
   if (loading || !inventory.length) return <div className="page create-page">
     {heading}
@@ -141,6 +150,9 @@ export default function GeneratorPage({ active }) {
   return <div className="page create-page">
     <Toast {...toast}/>
     {heading}
+    {active && exclusionView && <ExclusionPicker inventory={inventory} excluded={excluded} excludedCount={excludedCount}
+      initialView={exclusionView} onChange={excludePiece} saveFailed={saveFailed} onClose={() => setExclusionView(null)}
+      onClear={() => { clearExclusions(); setLastExcluded(null); }}/>}
     <div className={`create-layout ${items.length ? 'has-outfit' : ''} ${editingOptions ? 'is-editing' : ''}`}>
       <aside className="recipe-panel">
         <div className="recipe-options" id="recipe-options">
@@ -163,7 +175,15 @@ export default function GeneratorPage({ active }) {
               <button type="button" onClick={() => setAccessoryCount(accessoryCount + 1)} disabled={accessoryCount >= maxAccessories || generating || saving} aria-label="More accessories"><Icon name="plus" size={15}/></button>
             </div>
           </div>
-          {active && <ExclusionPicker inventory={inventory} excluded={excluded} excludedCount={excludedItems.length} onChange={excludePiece} disabled={generating || saving} saveFailed={saveFailed}/>}
+          <button type="button" className="exclusions-trigger" aria-haspopup="dialog" disabled={generating || saving}
+            onClick={() => setExclusionView(excludedCount ? 'excluded' : 'all')}>
+            <span className="exclusions-trigger__icon"><Icon name="exclude" size={20}/></span>
+            <span className="exclusions-trigger__copy">
+              <b>{excludedCount ? 'Excluded items' : 'Exclude items'}</b>
+              <small>{excludedCount ? `${excludedCount} of ${inventory.length} excluded` : 'Choose pieces to skip'}</small>
+            </span>
+            <Icon name="chevronRight" size={17}/>
+          </button>
           {saveFailed && <p role="status" className="form-error">Your exclusions apply to this visit. Your browser could not save the change.</p>}
         </div>
         <div className="recipe-actions">

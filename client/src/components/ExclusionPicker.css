@@ -56,9 +56,15 @@ body:has(.exclusions-sheet[open]) { overflow: hidden; }
 .exclusions-search svg { flex: none; }
 .exclusions-search input { width: 100%; min-width: 0; min-height: 36px; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font-size: .8rem; }
 .exclusions-results { overflow-y: auto; overscroll-behavior: contain; padding: 20px var(--gutter); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.exclusions-clear { display: block; margin: -12px 0 4px auto; min-height: 44px; padding: 0; background: transparent; color: var(--brown); font-size: .78rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .exclusions-results fieldset { min-width: 0; margin: 0 0 20px; padding: 0; border: 0; }
 .exclusions-results fieldset:last-child { margin-bottom: 0; }
 .exclusions-results legend { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; padding: 0; color: var(--cocoa); font-size: .85rem; font-weight: 700; }
+.exclusions-list { display: grid; gap: 6px; }
+.exclusion-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border: 1px solid var(--line); border-radius: 8px; background: #faf7f1; font-size: .8rem; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.exclusion-row img { width: 44px; height: 48px; object-fit: contain; }
+.exclusion-row__action { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 6px; background: var(--paper); color: var(--brown); font-size: .75rem; }
+.exclusion-row:hover .exclusion-row__action { background: var(--brown); color: var(--cream); }
 .exclusions-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .exclusion-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #faf7f1; cursor: pointer; transition: border-color .18s, box-shadow .18s; }
 .exclusion-card:hover { border-color: var(--cocoa); }
