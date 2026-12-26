@@ -18,18 +18,22 @@ export function generateOutfit(
   random = Math.random,
 ) {
   const selectedTypeSet = new Set(selectedTypes);
+  if (accessoryCount > 0) selectedTypeSet.add("accessory");
   const lockedItemIds = new Set(lockedItems.map((itemId) => itemId.toLowerCase()));
   const excludedItemIds = new Set(excludedItems.map((itemId) => itemId.toLowerCase()));
   const availableByType = {};
   const lockedItemsData = [];
   for (const item of inventory) {
-    const itemId = String(item._id);
-    if (excludedItemIds.has(itemId)) continue;
-    if (lockedItemIds.has(itemId)) {
-      lockedItemsData.push(item);
-    } else {
-      (availableByType[item.type] ??= []).push(item);
+    if (!selectedTypeSet.has(item.type)) continue;
+    if (lockedItemIds.size || excludedItemIds.size) {
+      const itemId = String(item._id);
+      if (excludedItemIds.has(itemId)) continue;
+      if (lockedItemIds.has(itemId)) {
+        lockedItemsData.push(item);
+        continue;
+      }
     }
+    (availableByType[item.type] ??= []).push(item);
   }
   const outfit = [];
   const missingTypes = [];
