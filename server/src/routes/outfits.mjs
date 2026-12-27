@@ -71,6 +71,7 @@ router.post(
       const owner = await User.findOneAndUpdate(
         { _id: req.user._id, deletingAccount: { $ne: true }, $expr: belowCollectionLimit("outfits", MAX_OUTFITS) },
         { $push: { outfits: savedOutfit._id } },
+        { projection: { _id: 1 }, lean: true },
       );
       if (!owner) {
         await Outfit.findByIdAndDelete(savedOutfit._id);
@@ -139,6 +140,7 @@ router.delete(
     const owner = await User.findOneAndUpdate(
       { _id: req.user._id, outfits: id },
       { $pull: { outfits: id } },
+      { projection: { _id: 1 }, lean: true },
     );
     if (!owner) {
       return res.status(403).json({ error: "Not authorized to delete this outfit." });

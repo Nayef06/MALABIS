@@ -67,7 +67,7 @@ async function uploadTrackedImage(req, res) {
       }, {
         $addToSet: { uploadedImageIds: result.publicId },
         $pull: { uploadReservations: { _id: req.uploadReservation } },
-      });
+      }, { projection: { _id: 1 }, lean: true });
       if (!owner) {
         const error = new Error("Authentication required.");
         error.status = 401;
@@ -146,6 +146,7 @@ router.post(
       const owner = await User.findOneAndUpdate(
         { _id: req.user._id, deletingAccount: { $ne: true }, $expr: belowCollectionLimit("inventory", MAX_INVENTORY_ITEMS) },
         { $push: { inventory: savedItem._id } },
+        { projection: { _id: 1 }, lean: true },
       );
       if (!owner) {
         const active = await User.exists({ _id: req.user._id, deletingAccount: { $ne: true } });
