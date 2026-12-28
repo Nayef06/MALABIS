@@ -2,10 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { useTestApp } from "../test-support/app.mjs";
 import { asId } from "../test-support/fixtures.mjs";
+import { Outfit } from "../src/models/outfit.mjs";
 import { MAX_INVENTORY_ITEMS, MAX_OUTFITS } from "../src/utils/helpers.mjs";
 import { defaultClothingItems as previewClothingItems } from "../../client/src/starterClothing.mjs";
 
 const { clothingItems, outfits, request, createAccount } = useTestApp();
+
+test("clothing removal skips outfit updates when the user has no saved outfits", async (t) => {
+  const { cookie, user } = await createAccount("no-outfits");
+  const itemId = asId(user.inventory[0]);
+  const updateOutfits = t.mock.method(Outfit, "updateMany");
+
+  const response = await request(`/api/clothing/${itemId}`, { cookie, method: "DELETE" });
+  assert.equal(response.status, 204);
+  assert.equal(clothingItems.has(itemId), false);
+  assert.equal(updateOutfits.mock.callCount(), 0);
+});
 
 test("bulk removal reports only owned pieces and preserves other users' items", async () => {
   const { cookie, user } = await createAccount("bulk");

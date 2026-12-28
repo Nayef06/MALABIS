@@ -195,7 +195,7 @@ async function removeClothing(userId, ids) {
   try {
     await Promise.all([
       ClothingItem.deleteMany({ _id: { $in: removedIds } }),
-      Outfit.updateMany(
+      owner.outfits?.length > 0 && Outfit.updateMany(
         { _id: { $in: owner.outfits } },
         { $pull: { clothingItems: { $in: removedIds } } },
       ),
