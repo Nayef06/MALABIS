@@ -123,6 +123,8 @@ router.patch(
     }
     const outfit = await Outfit.findById(id);
     if (!outfit) return res.status(404).json({ error: "Outfit not found." });
+    if (outfit.isFavorited === req.body.isFavorited) return res.json({ outfit });
+
     outfit.isFavorited = req.body.isFavorited;
     await outfit.save();
     await invalidateOutfits(req.user._id);

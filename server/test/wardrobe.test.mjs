@@ -227,6 +227,29 @@ test("clothing creation and favorites validate input and deletion updates saved 
   assert.equal(response.data.outfits[0].clothingItems.length, 1);
 });
 
+test("favorite requests only save clothing and outfits when the value changes", async (t) => {
+  const { cookie, user } = await createAccount("repeat-favorites");
+  const itemId = asId(user.inventory[0]);
+  const saved = await request("/api/outfits", {
+    method: "POST", cookie, json: { name: "Everyday", clothingItems: [itemId] },
+  });
+  assert.equal(saved.status, 201);
+  const outfitId = saved.data.outfit._id;
+
+  for (const [path, field, record] of [
+    [`/api/clothing/${itemId}/favorite`, "item", clothingItems.get(itemId)],
+    [`/api/outfits/${outfitId}/favorite`, "outfit", outfits.get(outfitId)],
+  ]) {
+    const save = t.mock.method(record, "save");
+    for (const [isFavorited, expectedSaves] of [[false, 0], [true, 1], [true, 1], [false, 2]]) {
+      const response = await request(path, { method: "PATCH", cookie, json: { isFavorited } });
+      assert.equal(response.status, 200);
+      assert.equal(response.data[field].isFavorited, isFavorited);
+      assert.equal(save.mock.callCount(), expectedSaves, path);
+    }
+  }
+});
+
 test("updates return JSON errors for missing clothing and outfit records", async () => {
   const { cookie, user } = await createAccount("missing-records");
   const itemId = asId(user.inventory[0]);
