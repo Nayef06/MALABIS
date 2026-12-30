@@ -1,0 +1,36 @@
+/* Keep the page's line boxes and breakpoints while drawing shorter text bars. */
+.profile-skeleton :is(h1, h2, p, b, small, .settings-list > header, .settings-footer > div) .skeleton {
+  height: 1lh;
+  transform: scaleY(.6);
+}
+.profile-skeleton .eyebrow .skeleton { width: 7em; }
+.profile-skeleton h1 .skeleton { width: 3.5em; transform: scaleY(.8); }
+.profile-skeleton .page-heading__copy { width: 460px; }
+.profile-skeleton .page-heading__copy .skeleton:last-child { width: 36%; }
+.profile-skeleton .account-portrait__initial { background: transparent; }
+.profile-skeleton .account-portrait__initial .skeleton { width: 100%; height: 100%; border-radius: 0; }
+.profile-skeleton .account-portrait :is(h2, p, small) .skeleton { margin: auto; }
+.profile-skeleton .account-portrait h2 .skeleton { width: 70%; }
+.profile-skeleton .account-portrait p .skeleton { width: 45%; }
+.profile-skeleton .account-portrait small .skeleton { width: 20%; }
+.profile-skeleton .settings-list > header > span { width: 96px; }
+.profile-skeleton .settings-list > header > p { width: 164px; }
+.profile-skeleton__icon { width: 20px; height: 20px; margin-top: 3px; }
+.profile-skeleton .setting-row__label { min-width: 0; }
+.profile-skeleton .setting-row__label > span:last-child { width: 185px; }
+.profile-skeleton .setting-row__label b { width: 65%; }
+.profile-skeleton .setting-row__value .skeleton { width: 45%; height: 26px; transform: scaleY(.55); }
+.profile-skeleton .setting-row__value .skeleton:last-child { width: 48px; }
+.profile-skeleton .settings-footer > div { width: 107px; }
+.profile-skeleton .settings-footer > .skeleton { width: 116px; height: 45px; }
+.profile-skeleton .welcome-note h1 .skeleton { width: min(100%, 5em); }
+.profile-skeleton .profile-skeleton__intro { width: min(100%, 380px); }
+.profile-skeleton__intro .skeleton:last-child { display: none; width: 55%; }
+.profile-skeleton .button-row .skeleton { width: 173px; height: 45px; }
+@media (max-width: 480px) {
+  .profile-skeleton__intro .skeleton:last-child { display: block; }
+  .profile-skeleton .button-row .skeleton, .profile-skeleton .settings-footer > .skeleton { width: 100%; }
+}
+@media (min-width: 430px) and (max-width: 780px) {
+  .profile-skeleton .setting-row--danger small .skeleton:last-child { display: none; }
+}

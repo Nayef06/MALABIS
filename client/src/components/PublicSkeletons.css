@@ -1,0 +1,20 @@
+.public-brand { width: 116px; height: 31px; }
+.public-line { height: 1lh; clip-path: inset(calc((1lh - .8em) / 2) 0 round 4px); }
+.public-skeleton { pointer-events: none; user-select: none; }
+.public-input { height: 48px; border-radius: 0; }
+.public-submit { height: 45px; border-radius: 0; }
+.public-skeleton .auth-switch .public-line { margin-inline: auto; }
+.public-skeleton .legal-nav nav { padding: 10px 0; font-size: .78rem; }
+.public-skeleton .legal-meta .public-line:last-child { margin-left: auto; height: calc(1lh + 16px); clip-path: inset(8px 0 round 4px); }
+.public-skeleton .legal-toc nav { font-size: .73rem; line-height: 2.9; }
+.public-required { width: 60px; height: 11px; }
+.public-toggle { width: 52px; height: 28px; border-radius: 20px; }
+.public-skeleton .cookie-actions .public-submit { width: 140px; }
+@media (max-width: 760px) {
+  .public-skeleton .legal-nav nav { font-size: .72rem; }
+  .public-skeleton .legal-meta .public-line:last-child { margin-left: 0; }
+}
+@media (max-width: 520px) {
+  .public-skeleton .legal-nav .public-brand { margin: 0 auto 7px 0; }
+  .public-skeleton .cookie-actions .public-submit { width: 100%; }
+}

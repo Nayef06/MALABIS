@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
-const pageTitles = {
+export const pageTitles = {
   '/login': 'Log in',
   '/signup': 'Create an account',
   '/dashboard': 'Dashboard',

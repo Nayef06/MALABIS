@@ -8,6 +8,7 @@
     "build": "vite build",
     "benchmark": "node scripts/benchmark.mjs",
     "test:navigation": "node scripts/check-navigation.mjs",
+    "test:skeletons": "node scripts/check-skeletons.mjs",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview"
   },

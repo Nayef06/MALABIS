@@ -1,0 +1,130 @@
+/* The collection pages and their styles are lazy-loaded. Keep the first paint
+   independent of those bundles, including the compact generator layout. */
+.page-heading.collection-loading__heading { display: grid; grid-template-columns: 1fr minmax(280px, 430px) auto; }
+.collection-loading__heading h1 .skeleton-text { overflow-wrap: normal; }
+.collection-loading--generator .collection-loading__heading { grid-template-columns: 1fr minmax(260px, 430px); }
+.collection-loading__actions, .collection-loading__tabs { display: flex; gap: 10px; }
+.collection-loading__actions .skeleton { width: 173px; height: 45px; }
+.collection-loading--clothes .collection-loading__actions .skeleton { width: 118px; }
+.collection-loading__tabs { height: 40px; gap: 18px; padding-top: 6px; border-bottom: 1px dashed var(--line); margin-bottom: 36px; }
+.collection-loading__tabs .skeleton { width: 72px; height: 16px; }
+.collection-loading--clothes .collection-loading__tabs { height: 43px; gap: 22px; padding-top: 9px; border-bottom-style: solid; margin-bottom: 18px; }
+.collection-loading--clothes .collection-loading__tabs .skeleton { width: 96px; }
+
+.skeleton-rail { overflow: hidden; padding: 20px 25px 26px; border: 1px solid rgba(102,77,65,.16); background: rgba(255,250,241,.5); }
+.skeleton-rail + .skeleton-rail { margin-top: 22px; background: rgba(218,227,226,.42); }
+.skeleton-rail__heading, .skeleton-look__header { display: flex; justify-content: space-between; align-items: center; height: 25px; }
+.skeleton-rail__heading .skeleton:first-child { width: 110px; height: 22px; }
+.skeleton-rail__heading .skeleton:last-child, .skeleton-look__header .skeleton:last-child { width: 64px; height: 14px; }
+.skeleton-rail__items { display: flex; gap: clamp(8px, 2vw, 29px); padding-inline: 4px; margin-top: 22px; border-top: 2px solid var(--line); }
+.skeleton-garment { flex: 0 0 clamp(175px, 17vw, 245px); min-height: 285px; padding-bottom: 6px; }
+.skeleton-garment__image { aspect-ratio: 1; border-radius: 50%; transform: scale(.82); }
+.skeleton-garment__name { width: 60%; height: 16px; margin: 8px 0 7px; }
+.skeleton-garment__color { width: 35%; height: 12px; }
+
+.skeleton-lookbook { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(22px, 4vw, 60px) clamp(18px, 3vw, 45px); }
+.skeleton-lookbook__new { display: grid; align-content: center; justify-items: center; gap: 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.skeleton-lookbook__new .skeleton:first-child { width: 64px; height: 64px; border-radius: 50%; }
+.skeleton-lookbook__new .skeleton:nth-child(2) { width: 140px; height: 20px; }
+.skeleton-lookbook__new .skeleton:last-child { width: 165px; height: 12px; }
+.skeleton-look, .skeleton-generator__options, .skeleton-generator__preview { padding: clamp(16px, 2vw, 24px); border: 1px solid rgba(99,76,64,.16); border-radius: 12px; background: #faf7f1; }
+.skeleton-look__header { height: 40px; margin-bottom: 17px; }
+.skeleton-look__header .skeleton:first-child { width: 90px; height: 32px; border-radius: 20px; }
+.skeleton-look__canvas { width: 100%; aspect-ratio: 8 / 9; border-radius: 8px; }
+.skeleton-look__caption { display: grid; gap: 12px; padding-block: 20px; margin-top: 20px; border-block: 1px solid var(--line); }
+.skeleton-look__caption .skeleton:first-child { width: 76px; height: 12px; }
+.skeleton-look__caption .skeleton:last-child { width: 65%; height: 22px; }
+.skeleton-look__export { width: 125px; height: 18px; margin: 24px auto 12px; }
+
+.skeleton-generator { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 540px); align-items: start; justify-content: center; gap: clamp(24px, 3vw, 42px); }
+.skeleton-generator__options { display: grid; gap: 5px; padding: 25px; }
+.skeleton-generator__intro { display: grid; gap: 14px; padding-bottom: 21px; margin-bottom: 11px; border-bottom: 1px solid var(--line); }
+.skeleton-generator__intro .skeleton:first-child, .skeleton-generator__footer .skeleton:first-child { width: 90px; height: 12px; }
+.skeleton-generator__intro .skeleton:nth-child(2) { width: 82%; height: 23px; }
+.skeleton-generator__intro .skeleton:last-child { height: 34px; }
+.skeleton-generator__choice { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 9px; }
+.skeleton-generator__choice .skeleton:first-child { width: 22px; height: 22px; }
+.skeleton-generator__choice .skeleton:last-child { width: 65%; height: 30px; }
+.skeleton-generator__exclusions { height: 60px; margin-block: 21px 10px; }
+.skeleton-generator__action { height: 46px; }
+.skeleton-generator__tip { width: 92%; height: 14px; margin-block: 12px 1px; }
+.skeleton-generator__preview { padding: clamp(18px, 2vw, 24px); }
+.skeleton-generator__preview .skeleton-look__header { height: 32px; }
+.skeleton-generator__footer { display: grid; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line); margin-top: 20px; }
+.skeleton-generator__footer .skeleton { height: 46px; }
+
+@media (max-width: 1100px) {
+  .collection-loading--clothes .collection-loading__heading { grid-template-columns: minmax(0, 1fr) auto; }
+  .collection-loading--clothes .page-heading__copy { display: none; }
+}
+@media (max-width: 1000px) {
+  .skeleton-generator { grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
+  .skeleton-generator__options { padding: 20px; }
+}
+@media (max-width: 950px) {
+  .skeleton-lookbook { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .skeleton-rail { padding-inline: 15px; }
+  .skeleton-garment { flex-basis: 180px; }
+}
+@media (max-width: 760px) {
+  .page-heading.collection-loading__heading { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (max-width: 700px) {
+  .collection-loading--outfits .collection-loading__actions .skeleton { width: 45px; }
+  .skeleton-lookbook { gap: 22px 16px; }
+}
+@media (max-width: 600px) {
+  .skeleton-lookbook { grid-template-columns: minmax(0, 1fr); }
+  .skeleton-lookbook__new { min-height: 220px; }
+  .skeleton-look { padding: 18px; }
+  .skeleton-look__header { height: 44px; }
+}
+@media (max-width: 520px) {
+  .collection-loading--clothes .collection-loading__heading { gap: 12px; }
+  .collection-loading__actions { gap: 6px; }
+  .collection-loading--clothes .collection-loading__actions .skeleton { width: 66px; }
+  .collection-loading--clothes .collection-loading__actions .skeleton:last-child { width: 45px; }
+  .skeleton-rail { margin-inline: -18px; border-inline: none; }
+  .skeleton-garment { flex-basis: 166px; min-height: 260px; }
+}
+
+@media (max-width: 760px), (max-width: 960px) and (max-height: 500px) {
+  .page.collection-loading--generator { max-width: 560px; margin-block: -34px -32px; padding-top: max(16px, env(safe-area-inset-top)); }
+  .collection-loading--generator .collection-loading__heading { display: block; margin-bottom: 16px; }
+  .collection-loading--generator .page-heading__copy, .skeleton-generator__tip { display: none; }
+  .collection-loading--generator .eyebrow { margin-bottom: 4px; font-size: .62rem; }
+  .collection-loading--generator h1 { font-size: clamp(1.9rem, 8vw, 2.4rem); margin: 0; }
+  .skeleton-generator { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .skeleton-generator__preview, .skeleton-generator__options { padding: 0; border: none; background: none; }
+  .skeleton-generator__preview { order: -1; }
+  .skeleton-generator__preview .skeleton-look__header, .skeleton-generator__footer, .skeleton-generator__intro .skeleton:not(:nth-child(2)) { display: none; }
+  .skeleton-generator__preview .skeleton-look__canvas { height: clamp(130px, calc(100dvh - var(--mobile-nav-offset) - 450px), 370px); aspect-ratio: auto; }
+  .skeleton-generator__options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .skeleton-generator__intro { align-items: center; height: 44px; margin: 0; padding: 0; border: none; }
+  .skeleton-generator__exclusions { grid-area: 1 / 2; place-self: center end; width: 120px; height: 32px; margin: 0; }
+  .skeleton-generator__choice { gap: 8px; min-height: 66px; background: #faf7f1; border: 1px solid var(--line); border-radius: 10px; }
+  .skeleton-generator__action { grid-column: 1 / -1; height: 48px; margin-top: 8px; }
+}
+@media (max-width: 960px) and (max-height: 500px), (max-width: 760px) and (max-height: 730px) {
+  .page.collection-loading--generator { padding-top: max(10px, env(safe-area-inset-top)); }
+  .collection-loading--generator .collection-loading__heading { margin-bottom: 10px; }
+  .collection-loading--generator .eyebrow { display: none; }
+  .skeleton-generator { gap: 8px; }
+  .skeleton-generator__preview .skeleton-look__canvas { height: clamp(114px, calc(100dvh - var(--mobile-nav-offset) - 390px), 265px); }
+  .skeleton-generator__options { gap: 6px; }
+  .skeleton-generator__choice { min-height: 54px; }
+}
+@media (min-width: 560px) and (max-width: 960px) and (max-height: 500px) {
+  .page.collection-loading--generator { display: grid; grid-template-columns: minmax(0, 1fr) minmax(308px, 1.15fr); align-items: start; column-gap: 16px; max-width: none; padding-top: 4px; }
+  .collection-loading--generator .collection-loading__heading { grid-area: 1 / 1; }
+  .collection-loading--generator h1 { font-size: 1.65rem; }
+  .skeleton-generator { display: contents; }
+  .skeleton-generator__preview { grid-area: 1 / 1 / span 5; margin-top: 42px; }
+  .skeleton-generator__preview .skeleton-look__canvas { height: max(150px, calc(100dvh - var(--nav-above, 0px) - var(--nav-below, var(--mobile-nav-offset)) - 56px)); }
+  .skeleton-generator__options { grid-column: 2; }
+}
+@media (min-width: 761px) and (max-width: 960px) and (max-height: 500px) {
+  .page.collection-loading--generator { --nav-above: 96px; --nav-below: 0px; margin-block: -8px -60px; }
+}

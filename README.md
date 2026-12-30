@@ -215,6 +215,7 @@ npm run preview   # Preview the production build
 npm run lint      # Run ESLint
 npm run benchmark # Measure the production build in local Chrome
 npm run test:navigation # Verify tab state and session clearing after a build
+npm run test:skeletons  # Check loading states with delayed pages and session responses
 ```
 
 ### Server (`server/`)

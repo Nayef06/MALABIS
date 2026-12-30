@@ -4,7 +4,7 @@ import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
 import CardMenu from '../components/CardMenu';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog, EmptyState, Modal, Toast } from '../components/UI';
-import { ClosetSkeleton } from '../components/LoadingSkeletons';
+import { ClosetSkeleton } from '../components/CollectionSkeletons';
 import { apiFetch } from '../api';
 import { prepareImageUpload } from '../prepareImageUpload';
 import { addInventoryItem, removeInventoryItems, updateInventoryItem } from '../dataCache';

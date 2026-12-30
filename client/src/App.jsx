@@ -5,11 +5,30 @@ import LandingPage from './LandingPage';
 import Navbar from './components/Navbar';
 import PageTitle from './components/PageTitle';
 import './App.css';
+import { PublicSkeleton } from './components/PublicSkeletons';
+import { AccountSkeleton, DashboardSkeleton } from './components/ProfileSkeletons';
+import { CollectionSkeleton } from './components/CollectionSkeletons';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const SignupPage = lazy(() => import('./pages/SignupPage'));
 const LegalPage = lazy(() => import('./pages/LegalPage'));
 const CookieSettingsPage = lazy(() => import('./pages/CookieSettingsPage'));
+
+// Each destination gets its own boundary so a transition can show its
+// placeholder immediately, even when the previous page has already rendered.
+const publicRoutes = Object.entries({
+  '/login': <LoginPage />,
+  '/signup': <SignupPage />,
+  '/terms': <LegalPage type="terms" />,
+  '/privacy': <LegalPage type="privacy" />,
+  '/cookies': <LegalPage type="cookies" />,
+  '/cookie-settings': <CookieSettingsPage />,
+}).map(([path, page]) => (
+  <Route key={path} path={path} element={
+    <Suspense key={path} fallback={<PublicSkeleton path={path} />}>{page}</Suspense>
+  } />
+));
+
 const wardrobePages = {
   '/dashboard': () => import('./pages/DashboardPage'),
   '/account': () => import('./pages/AccountPage'),
@@ -19,6 +38,12 @@ const wardrobePages = {
 };
 const pages = Object.entries(wardrobePages).map(([path, load]) => ({ path, Page: memo(lazy(load)) }));
 const tabs = ['/clothes', '/generator', '/outfits'];
+
+function WardrobeSkeleton({ path }) {
+  if (path === '/account') return <AccountSkeleton />;
+  if (path === '/dashboard') return <DashboardSkeleton />;
+  return <CollectionSkeleton path={path} />;
+}
 
 function prepareTab(path) {
   const profile = cachedProfile();
@@ -44,7 +69,9 @@ function WardrobePages({ route }) {
     if (!active && !visited.includes(path)) return null;
     return (
       <div key={path} hidden={!active} className="wardrobe-tab">
-        <Page active={active} />
+        <Suspense fallback={<WardrobeSkeleton path={path} />}>
+          <Page active={active} />
+        </Suspense>
       </div>
     );
   });
@@ -56,7 +83,8 @@ const wardrobeRoutes = pages.map(({ path }) => (
 
 const WardrobeShell = () => {
   const { pathname } = useLocation();
-  const [entry] = useState(() => pathname.toLowerCase().replace(/\/+$/, '') || '/');
+  const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  const [entry] = useState(path);
   const [verified, setVerified] = useState(null);
   // The prerendered homepage never contains an authenticated profile.
   const profile = useSyncExternalStore(subscribeToCache, cachedProfile, () => null);
@@ -98,7 +126,7 @@ const WardrobeShell = () => {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <Navbar onPrepare={prepareTab} />
       <main className="app-main" id="main-content" tabIndex={-1} aria-busy={!session}>
-        {session && <Outlet key={session._id} context={session} />}
+        {session ? <Outlet key={session._id} context={session} /> : <WardrobeSkeleton path={path} />}
       </main>
     </div>
   );
@@ -108,22 +136,16 @@ function App() {
   return (
     <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <PageTitle />
-      <Suspense fallback={null}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/signup" element={<SignupPage />} />
-          <Route path="/terms" element={<LegalPage type="terms" />} />
-          <Route path="/privacy" element={<LegalPage type="privacy" />} />
-          <Route path="/cookies" element={<LegalPage type="cookies" />} />
-          <Route path="/cookie-policy" element={<Navigate to="/cookies" replace />} />
-          <Route path="/cookie-settings" element={<CookieSettingsPage />} />
-          <Route element={<WardrobeShell />}>
-            <Route path="/" element={<LandingPage />} />
-            {wardrobeRoutes}
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+      <Routes>
+        {publicRoutes}
+        <Route path="/cookie-policy" element={<Navigate to="/cookies" replace />} />
+        <Route element={<WardrobeShell />}>
+          {/* Match the boundary around the prerendered home page. */}
+          <Route path="/" element={<Suspense><LandingPage /></Suspense>} />
+          {wardrobeRoutes}
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </Router>
   );
 }

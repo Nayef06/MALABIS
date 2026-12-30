@@ -5,7 +5,7 @@ import OutfitCreator, { EmptyCloset } from '../components/OutfitCreator';
 import ExclusionPicker from '../components/ExclusionPicker';
 import { Icon } from '../components/Icons';
 import { Toast } from '../components/UI';
-import { GeneratorSkeleton } from '../components/LoadingSkeletons';
+import { GeneratorSkeleton } from '../components/CollectionSkeletons';
 import { apiFetch } from '../api';
 import { addOutfit } from '../dataCache';
 import { useWardrobeCollection } from '../hooks/useWardrobeCollection';
