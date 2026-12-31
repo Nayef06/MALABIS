@@ -247,6 +247,8 @@ router.patch(
 
     const item = await ClothingItem.findById(id);
     if (!item) return res.status(404).json({ error: "Clothing item not found." });
+    if (item.name === req.body.name) return res.json({ item });
+
     item.name = req.body.name;
     await item.save();
     await invalidateUserData(req.user._id);

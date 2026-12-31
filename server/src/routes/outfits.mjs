@@ -103,6 +103,8 @@ router.patch(
     }
     const outfit = await Outfit.findById(id);
     if (!outfit) return res.status(404).json({ error: "Outfit not found." });
+    if (outfit.name === req.body.name) return res.json({ outfit });
+
     outfit.name = req.body.name;
     await outfit.save();
     await invalidateOutfits(req.user._id);
