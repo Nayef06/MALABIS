@@ -325,6 +325,18 @@ test("owners can rename clothing in their inventory and saved outfits", async ()
   assert.equal(saved.data.outfits[0].clothingItems[0].name, "Weekend tee");
 });
 
+test("outfit creation treats a missing inventory as empty", async () => {
+  const { cookie, user } = await createAccount("missing-inventory");
+  const itemId = asId(user.inventory[0]);
+  user.inventory = undefined;
+
+  const response = await request("/api/outfits", {
+    method: "POST", cookie, json: { name: "Everyday", clothingItems: [itemId] },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(outfits.size, 0);
+});
+
 test("outfits validate item ownership and allow only their owner to favorite, rename, or delete them", async () => {
   const { cookie: aliceCookie, user: alice } = await createAccount("alice");
   const { cookie: bobCookie, user: bob } = await createAccount("bob");
@@ -358,12 +370,15 @@ test("outfits validate item ownership and allow only their owner to favorite, re
   });
   assert.equal(response.status, 204);
 
-  response = await request("/api/outfits", {
-    method: "POST",
-    cookie: aliceCookie,
-    json: { name: "Not mine", clothingItems: [bobItemId] },
-  });
-  assert.equal(response.status, 403);
+  for (const clothingItems of [[bobItemId], [newItemId, bobItemId]]) {
+    response = await request("/api/outfits", {
+      method: "POST",
+      cookie: aliceCookie,
+      json: { name: "Not mine", clothingItems },
+    });
+    assert.equal(response.status, 403);
+    assert.equal(outfits.size, 0);
+  }
 
   response = await request("/api/outfits", {
     method: "POST",

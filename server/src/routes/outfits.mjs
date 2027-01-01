@@ -47,12 +47,12 @@ router.post(
       });
     }
 
-    const user = await User.findById(req.user._id).select("inventory");
+    const user = await User.findById(req.user._id).select("inventory").lean();
     if (!user) {
       return res.status(401).json({ error: "Authentication required." });
     }
 
-    const inventoryIds = new Set(user.inventory.map(String));
+    const inventoryIds = new Set((user.inventory ?? []).map(String));
     if (normalizedItemIds.some((itemId) => !inventoryIds.has(itemId))) {
       return res.status(403).json({
         error: "An outfit can only contain items from your inventory.",
